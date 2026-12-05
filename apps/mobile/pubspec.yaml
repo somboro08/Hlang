@@ -1,0 +1,44 @@
+name: hlang_mobile
+description: Hlang — découvrir, apprendre et construire les langues.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.32.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  iconsax: ^0.0.8
+  shared_preferences: ^2.5.3
+  continuum_drafts:
+    git:
+      url: https://github.com/somboro08/continuum-flutter.git
+      ref: 8723dadce8f95583a82ead3c09269e030e2d87df
+      path: packages/continuum_drafts
+  continuum_persistence:
+    git:
+      url: https://github.com/somboro08/continuum-flutter.git
+      ref: 8723dadce8f95583a82ead3c09269e030e2d87df
+      path: packages/continuum_persistence
+  continuum_recovery:
+    git:
+      url: https://github.com/somboro08/continuum-flutter.git
+      ref: 8723dadce8f95583a82ead3c09269e030e2d87df
+      path: packages/continuum_recovery
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+dependency_overrides:
+  continuum_persistence:
+    git:
+      url: https://github.com/somboro08/continuum-flutter.git
+      ref: 8723dadce8f95583a82ead3c09269e030e2d87df
+      path: packages/continuum_persistence
+  continuum_recovery:
+    git:
+      url: https://github.com/somboro08/continuum-flutter.git
+      ref: 8723dadce8f95583a82ead3c09269e030e2d87df
+      path: packages/continuum_recovery
+flutter:
+  uses-material-design: true
