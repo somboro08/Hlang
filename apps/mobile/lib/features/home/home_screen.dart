@@ -37,7 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Spacer(),
                 IconButton(onPressed: () {}, style: IconButton.styleFrom(backgroundColor: const Color(0xFFF5F7FB)), icon: const Icon(Iconsax.notification, color: HlangColors.ink, size: 20)),
                 const SizedBox(width: 4),
-                CircleAvatar(radius: 20, backgroundColor: HlangColors.blueSoft, child: const Icon(Iconsax.user, color: HlangColors.blue, size: 19)),
+                const CircleAvatar(radius: 20, backgroundColor: HlangColors.blueSoft, child: const Icon(Iconsax.user, color: HlangColors.blue, size: 19)),
               ]),
               const SizedBox(height: 30),
               const Text('Une langue,\nune richesse à découvrir.', style: TextStyle(fontSize: 33, height: 1.13, fontWeight: FontWeight.w800, letterSpacing: -1.1, color: HlangColors.ink)),

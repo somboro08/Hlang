@@ -9,7 +9,7 @@ class WordDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final workspace = LanguageWorkspace.initial;
+    const workspace = LanguageWorkspace.initial;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Iconsax.arrow_left_2)),
@@ -29,7 +29,7 @@ class WordDetailScreen extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 24),
-        _DetailSection(title: 'Traductions en ${workspace.target.name}', icon: Iconsax.translate, child: _EmptyState(text: 'Aucune traduction validée pour cette entrée. La communauté peut proposer une ou plusieurs formes selon le sens et le dialecte.')),
+        _DetailSection(title: 'Traductions en ${workspace.target.name}', icon: Iconsax.translate, child: const _EmptyState(text: 'Aucune traduction validée pour cette entrée. La communauté peut proposer une ou plusieurs formes selon le sens et le dialecte.')),
         const SizedBox(height: 18),
         const _DetailSection(title: 'Significations', icon: Iconsax.hierarchy_square_3, child: _EmptyState(text: 'Les différents sens seront documentés séparément pour éviter les traductions hors contexte.')),
         const SizedBox(height: 18),
