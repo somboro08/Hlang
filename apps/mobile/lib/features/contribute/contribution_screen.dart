@@ -71,7 +71,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final workspace = LanguageWorkspace.initial;
+    const workspace = LanguageWorkspace.initial;
     return SafeArea(child: CustomScrollView(slivers: [
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 32),

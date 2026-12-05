@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
-import 'package:continuum_persistence/continuum_persistence.dart';
 
 import 'app/hlang_app.dart';
 import 'core/persistence/shared_preferences_store.dart';
