@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
+import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 
 class WordDetailScreen extends StatelessWidget {
@@ -8,6 +9,7 @@ class WordDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final workspace = LanguageWorkspace.initial;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Iconsax.arrow_left_2)),
@@ -19,7 +21,7 @@ class WordDetailScreen extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(color: HlangColors.blueTint, borderRadius: BorderRadius.circular(24)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('FRANÇAIS · ENTRÉE LEXICALE', style: TextStyle(fontSize: 10, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: HlangColors.blue)),
+            Text('${workspace.source.name.toUpperCase()} · ENTRÉE LEXICALE', style: const TextStyle(fontSize: 10, letterSpacing: 1.1, fontWeight: FontWeight.w800, color: HlangColors.blue)),
             const SizedBox(height: 12),
             Text(word, style: const TextStyle(fontSize: 34, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -0.8, color: HlangColors.ink)),
             const SizedBox(height: 8),
@@ -27,11 +29,11 @@ class WordDetailScreen extends StatelessWidget {
           ]),
         ),
         const SizedBox(height: 24),
-        const _DetailSection(title: 'Traductions en Bariba', icon: Iconsax.translate, child: _EmptyState(text: 'Aucune traduction validée pour cette entrée. La communauté peut proposer une ou plusieurs formes selon le sens et le dialecte.')),
+        _DetailSection(title: 'Traductions en ${workspace.target.name}', icon: Iconsax.translate, child: _EmptyState(text: 'Aucune traduction validée pour cette entrée. La communauté peut proposer une ou plusieurs formes selon le sens et le dialecte.')),
         const SizedBox(height: 18),
         const _DetailSection(title: 'Significations', icon: Iconsax.hierarchy_square_3, child: _EmptyState(text: 'Les différents sens seront documentés séparément pour éviter les traductions hors contexte.')),
         const SizedBox(height: 18),
-        const _DetailSection(title: 'Exemples d’utilisation', icon: Iconsax.message_text, child: _EmptyState(text: 'Les exemples en français et en Bariba apparaîtront ici avec leur contexte et leur provenance.')),
+        const _DetailSection(title: 'Exemples d’utilisation', icon: Iconsax.message_text, child: _EmptyState(text: 'Les exemples dans les deux langues apparaîtront ici avec leur contexte et leur provenance.')),
         const SizedBox(height: 18),
         const _DetailSection(title: 'Prononciations', icon: Iconsax.volume_high, child: _EmptyState(text: 'Les enregistrements audio des locuteurs seront consultables ici.')),
         const SizedBox(height: 22),
