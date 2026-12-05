@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:iconsax/iconsax.dart';
+import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';

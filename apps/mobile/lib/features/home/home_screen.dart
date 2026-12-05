@@ -212,7 +212,7 @@ class _WordOfTheDay extends StatelessWidget {
         Row(children: [
           const Text('MOT À EXPLORER', style: TextStyle(color: Color(0xFFB9C7E4), fontSize: 10, letterSpacing: 1.3, fontWeight: FontWeight.w800)),
           const Spacer(),
-          Icon(Iconsax.arrow_up_right, color: Colors.white.withValues(alpha: 0.8), size: 19),
+          Icon(Iconsax.arrow_right_3, color: Colors.white.withValues(alpha: 0.8), size: 19),
         ]),
         const SizedBox(height: 14),
         const Text('Récolte', style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5)),

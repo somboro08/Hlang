@@ -8,7 +8,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  iconsax: ^0.0.8
+  iconsax_flutter: ^1.0.1
   shared_preferences: ^2.5.3
   continuum_drafts:
     git:
