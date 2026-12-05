@@ -69,7 +69,7 @@ void main() {
       final result = await autosave.checkpointNow();
 
       expect(result.failed, isEmpty);
-      expect(result.cleared, contains(session.formId));
+      expect(result.saved, isEmpty);
       expect(await repository.load(
         formId: session.formId,
         schema: session.schema,
