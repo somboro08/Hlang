@@ -1,0 +1,91 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:continuum_drafts/continuum_drafts.dart';
+import 'package:continuum_persistence/continuum_persistence.dart';
+
+void main() {
+  group('Hlang contribution draft', () {
+    late InMemoryContinuumStore store;
+    late DraftRepository repository;
+    late DraftAutosaveController autosave;
+
+    DraftSession createSession() => DraftSession(
+          repository: repository,
+          formId: 'hlang.contribution.v1',
+          schema: DraftSchema(version: 1),
+          fields: {
+            'sourceText': DraftFieldDefinition(id: 'sourceText'),
+            'targetText': DraftFieldDefinition(id: 'targetText'),
+            'context': DraftFieldDefinition(id: 'context'),
+            'exampleSource': DraftFieldDefinition(id: 'exampleSource'),
+            'exampleTarget': DraftFieldDefinition(id: 'exampleTarget'),
+          },
+        );
+
+    setUp(() {
+      store = InMemoryContinuumStore();
+      repository = DraftRepository(store: store);
+      autosave = DraftAutosaveController(
+        debounce: Duration.zero,
+        minimumInterval: Duration.zero,
+      );
+    });
+
+    tearDown(() async {
+      await autosave.dispose(flushPending: false);
+    });
+
+    test('restores the latest contribution fields after a new session', () async {
+      final firstSession = createSession();
+      autosave.register(firstSession);
+
+      await firstSession.updateFields({
+        'sourceText': 'eau',
+        'targetText': 'proposition du locuteur',
+        'context': 'Utilisé pour parler de l’eau potable.',
+        'exampleSource': 'Je bois de l’eau.',
+        'exampleTarget': 'Exemple dans la langue cible.',
+      });
+
+      final checkpoint = await autosave.checkpointNow();
+      expect(checkpoint.failed, isEmpty);
+      expect(firstSession.isDirty, isFalse);
+
+      final restoredSession = createSession();
+      final snapshot = await restoredSession.restore();
+
+      expect(snapshot, isNotNull);
+      expect(restoredSession.values['sourceText'], 'eau');
+      expect(restoredSession.values['targetText'], 'proposition du locuteur');
+      expect(restoredSession.values['context'], 'Utilisé pour parler de l’eau potable.');
+      expect(restoredSession.values['exampleSource'], 'Je bois de l’eau.');
+      expect(restoredSession.values['exampleTarget'], 'Exemple dans la langue cible.');
+    });
+
+    test('does not create a persisted draft when all fields are empty', () async {
+      final session = createSession();
+      autosave.register(session);
+
+      await session.updateField('sourceText', '');
+      final result = await autosave.checkpointNow();
+
+      expect(result.failed, isEmpty);
+      expect(result.cleared, contains(session.formId));
+      expect(await repository.load(
+        formId: session.formId,
+        schema: session.schema,
+      ), isNull);
+    });
+
+    test('rejects unknown fields without changing the draft', () async {
+      final session = createSession();
+      autosave.register(session);
+
+      expect(
+        () => session.updateField('unknown', 'value'),
+        throwsArgumentError,
+      );
+      expect(session.values, isEmpty);
+      expect(session.isDirty, isFalse);
+    });
+  });
+}
