@@ -60,7 +60,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final query = _controller.text.trim().toLowerCase();
 
     return SafeArea(
-      child: FutureBuilder<List<CorpusItem>>(
+      child: FutureBuilder<CorpusLoadResult>(
         future: _itemsFuture,
         builder: (context, snapshot) {
           final loadResult = snapshot.data;
