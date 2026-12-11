@@ -38,7 +38,7 @@ func TestMetadataEndpoint(t *testing.T) {
 
 func TestCorpusEndpointsRequireDatabase(t *testing.T) {
  handler := NewRouter(Dependencies{})
- for _, path := range []string{"/v1/languages", "/v1/items?language_code=fr"} {
+ for _, path := range []string{"/v1/languages", "/v1/items?language_code=fr", "/v1/items/00000000-0000-4000-8000-000000000001"} {
   t.Run(path, func(t *testing.T) {
    req := httptest.NewRequest(http.MethodGet, path, nil)
    rec := httptest.NewRecorder()
@@ -48,6 +48,17 @@ func TestCorpusEndpointsRequireDatabase(t *testing.T) {
    }
   })
  }
+}
+
+func TestValidUUID(t *testing.T) {
+	if !validUUID("00000000-0000-4000-8000-000000000001") {
+		t.Fatal("canonical UUID should be valid")
+	}
+	for _, value := range []string{"", "not-a-uuid", "00000000-0000-4000-8000-00000000000z"} {
+		if validUUID(value) {
+			t.Errorf("%q should be invalid", value)
+		}
+	}
 }
 
 func TestValidLanguageCode(t *testing.T) {
