@@ -17,12 +17,14 @@ class HlangShell extends StatefulWidget {
 
 class _HlangShellState extends State<HlangShell> {
   int _selectedIndex = 0;
+  bool _exploreInitialized = false;
   String _searchQuery = '';
 
   void _openExplore([String query = '']) {
     setState(() {
       _searchQuery = query;
       _selectedIndex = 1;
+      _exploreInitialized = true;
     });
   }
 
@@ -34,7 +36,9 @@ class _HlangShellState extends State<HlangShell> {
         onExplore: () => _openExplore(),
         onContribute: () => setState(() => _selectedIndex = 2),
       ),
-      ExploreScreen(initialQuery: _searchQuery),
+      _exploreInitialized
+          ? ExploreScreen(initialQuery: _searchQuery)
+          : const SizedBox.shrink(),
       ContributionScreen(draft: widget.contributionDraft, autosaveController: widget.autosaveController),
       const LearnScreen(),
     ];
@@ -42,7 +46,10 @@ class _HlangShellState extends State<HlangShell> {
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) => setState(() => _selectedIndex = index),
+        onDestinationSelected: (index) => setState(() {
+          _selectedIndex = index;
+          if (index == 1) _exploreInitialized = true;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Iconsax.home_2), label: 'Accueil'),
           NavigationDestination(icon: Icon(Iconsax.search_normal_1), label: 'Explorer'),
