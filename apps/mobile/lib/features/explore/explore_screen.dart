@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:iconsax_flutter/iconsax_flutter.dart';
+import 'package:iconsax_flutter/iconsax_flutter.dart';\nimport 'dart:async';\nimport 'package:continuum_drafts/continuum_drafts.dart';
 
 import '../../core/api/corpus_api.dart';
 import '../../core/api/corpus_repository.dart';
@@ -7,7 +7,7 @@ import '../../core/theme/hlang_theme.dart';
 import 'word_detail_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
-  const ExploreScreen({this.initialQuery = '', super.key});
+  const ExploreScreen({this.initialQuery = '', required this.draft, required this.autosaveController, super.key});\n  final DraftSession draft;\n  final DraftAutosaveController autosaveController;
   final String initialQuery;
 
   @override
@@ -25,13 +25,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initialQuery);
+    final values = widget.draft.values;\n    _selectedLanguageCode = values['languageCode'] as String? ?? 'bba';\n    _selectedFilter = values['categoryFilter'] as String? ?? 'Tout';\n    _controller = TextEditingController(text: values['searchQuery'] as String? ?? widget.initialQuery);
     _repository = CorpusRepository(api: CorpusApi());
     _languagesFuture = _repository.listLanguages();
     _itemsFuture = _loadItems();
   }
 
-  Future<CorpusLoadResult> _loadItems() {
+  Future<void> _persistExploreField(String field, String value) async {\n    try {\n      await widget.draft.updateField(field, value);\n    } catch (error) {\n      if (!mounted) return;\n      ScaffoldMessenger.of(context).showSnackBar(\n        SnackBar(content: Text('État de navigation non sauvegardé : $error')),\n      );\n    }\n  }\n\n  Future<CorpusLoadResult> _loadItems() {
     return _repository.listItems(
       languageCode: _selectedLanguageCode,
       limit: 100,
@@ -46,7 +46,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void didUpdateWidget(covariant ExploreScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialQuery != widget.initialQuery) {
-      _controller.text = widget.initialQuery;
+      _controller.text = widget.initialQuery;\n      unawaited(_persistExploreField('searchQuery', widget.initialQuery));
     }
   }
 
@@ -146,7 +146,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: _controller,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (value) {\n                        setState(() {});\n                        unawaited(_persistExploreField('searchQuery', value));\n                      },
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         hintText: 'Rechercher un mot, un sens…',
