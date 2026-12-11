@@ -48,8 +48,11 @@ class CorpusRepository {
         }
       }
       return CorpusLoadResult(items: items, isFromCache: false);
-    } on CorpusApiException {
-      if (query.trim().isNotEmpty) rethrow;
+    } on CorpusApiException catch (error) {
+      if (query.trim().isNotEmpty ||
+          (error.statusCode != null && error.statusCode! < 500)) {
+        rethrow;
+      }
       final cached = await _readCache(languageCode);
       if (cached == null) rethrow;
       return CorpusLoadResult(items: cached, isFromCache: true);
@@ -70,7 +73,8 @@ class CorpusRepository {
         // A failed cache write must not hide a successful detail response.
       }
       return detail;
-    } on CorpusApiException {
+    } on CorpusApiException catch (error) {
+      if (error.statusCode != null && error.statusCode! < 500) rethrow;
       final cached = await _readDetailCache(id);
       if (cached == null) rethrow;
       return cached;
