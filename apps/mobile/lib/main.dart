@@ -20,6 +20,13 @@ DraftSession _createContributionDraft(DraftRepository repository) => DraftSessio
         'context': DraftFieldDefinition(id: 'context'),
         'exampleSource': DraftFieldDefinition(id: 'exampleSource'),
         'exampleTarget': DraftFieldDefinition(id: 'exampleTarget'),
+        'audioPath': DraftFieldDefinition(id: 'audioPath'),
+        'audioDurationMs': DraftFieldDefinition(id: 'audioDurationMs'),
+        'audioSizeBytes': DraftFieldDefinition(id: 'audioSizeBytes'),
+        'audioChecksumSha256': DraftFieldDefinition(id: 'audioChecksumSha256'),
+        'audioSampleRateHz': DraftFieldDefinition(id: 'audioSampleRateHz'),
+        'audioChannels': DraftFieldDefinition(id: 'audioChannels'),
+        'audioMimeType': DraftFieldDefinition(id: 'audioMimeType'),
       },
     );
 
