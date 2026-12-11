@@ -35,7 +35,14 @@ class AuthSessionController extends ChangeNotifier {
   bool get isSignedIn => _status == AuthSessionStatus.signedIn;
 
   Future<void> restore() async {
-    final credentials = await _tokenStore.read();
+    AuthCredentials? credentials;
+    try {
+      credentials = await _tokenStore.read();
+    } on Exception {
+      _setSignedOut(message: 'Le stockage sécurisé est indisponible sur cet appareil.');
+      notifyListeners();
+      return;
+    }
     if (credentials == null) {
       _setSignedOut();
       return;
