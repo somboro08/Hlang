@@ -44,6 +44,123 @@ class CorpusItem {
       );
 }
 
+
+class CorpusSense {
+  const CorpusSense({
+    required this.id,
+    required this.definition,
+    this.partOfSpeech,
+    this.usageNote,
+    this.dialectId,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String definition;
+  final String? partOfSpeech;
+  final String? usageNote;
+  final String? dialectId;
+  final int sortOrder;
+
+  factory CorpusSense.fromJson(Map<String, dynamic> json) => CorpusSense(
+        id: json['id'] as String,
+        definition: json['definition'] as String,
+        partOfSpeech: json['part_of_speech'] as String?,
+        usageNote: json['usage_note'] as String?,
+        dialectId: json['dialect_id'] as String?,
+        sortOrder: json['sort_order'] as int? ?? 0,
+      );
+}
+
+class CorpusTranslation {
+  const CorpusTranslation({
+    required this.id,
+    required this.languageCode,
+    required this.text,
+    required this.status,
+    this.dialectId,
+    this.orthographyId,
+  });
+
+  final String id;
+  final String languageCode;
+  final String text;
+  final String status;
+  final String? dialectId;
+  final String? orthographyId;
+
+  factory CorpusTranslation.fromJson(Map<String, dynamic> json) =>
+      CorpusTranslation(
+        id: json['id'] as String,
+        languageCode: json['language_code'] as String,
+        text: json['text'] as String,
+        status: json['status'] as String,
+        dialectId: json['dialect_id'] as String?,
+        orthographyId: json['orthography_id'] as String?,
+      );
+}
+
+class CorpusExample {
+  const CorpusExample({
+    required this.id,
+    this.sourceLanguageCode,
+    this.sourceText,
+    this.targetLanguageCode,
+    this.targetText,
+    this.context,
+  });
+
+  final String id;
+  final String? sourceLanguageCode;
+  final String? sourceText;
+  final String? targetLanguageCode;
+  final String? targetText;
+  final String? context;
+
+  factory CorpusExample.fromJson(Map<String, dynamic> json) => CorpusExample(
+        id: json['id'] as String,
+        sourceLanguageCode: json['source_language_code'] as String?,
+        sourceText: json['source_text'] as String?,
+        targetLanguageCode: json['target_language_code'] as String?,
+        targetText: json['target_text'] as String?,
+        context: json['context'] as String?,
+      );
+}
+
+class CorpusItemDetail {
+  const CorpusItemDetail({
+    required this.item,
+    required this.senses,
+    required this.translations,
+    required this.examples,
+  });
+
+  final CorpusItem item;
+  final List<CorpusSense> senses;
+  final List<CorpusTranslation> translations;
+  final List<CorpusExample> examples;
+
+  factory CorpusItemDetail.fromJson(Map<String, dynamic> json) =>
+      CorpusItemDetail(
+        item: CorpusItem.fromJson(json),
+        senses: (json['senses'] as List<dynamic>? ?? const [])
+            .map((entry) => CorpusSense.fromJson(
+                  Map<String, dynamic>.from(entry as Map),
+                ))
+            .toList(growable: false),
+        translations: (json['translations'] as List<dynamic>? ?? const [])
+            .map((entry) => CorpusTranslation.fromJson(
+                  Map<String, dynamic>.from(entry as Map),
+                ))
+            .toList(growable: false),
+        examples: (json['examples'] as List<dynamic>? ?? const [])
+            .map((entry) => CorpusExample.fromJson(
+                  Map<String, dynamic>.from(entry as Map),
+                ))
+            .toList(growable: false),
+      );
+}
+
 class CorpusApiException implements Exception {
   const CorpusApiException(this.message, {this.statusCode});
 
@@ -107,6 +224,35 @@ class CorpusApi {
       throw CorpusApiException('Réponse Hlang invalide : $error');
     } on TypeError catch (error) {
       throw CorpusApiException('Structure de données Hlang invalide : $error');
+    }
+  }
+
+
+  Future<CorpusItemDetail> getItem(String id) async {
+    final uri = _baseUri.resolve('/v1/items/${Uri.encodeComponent(id)}');
+    late final http.Response response;
+    try {
+      response = await _client
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 8));
+    } on Exception catch (error) {
+      throw CorpusApiException('Impossible de joindre Hlang : $error');
+    }
+    if (response.statusCode != 200) {
+      throw CorpusApiException(
+        'La fiche Hlang est indisponible (statut ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      return CorpusItemDetail.fromJson(
+        Map<String, dynamic>.from(decoded as Map),
+      );
+    } on FormatException catch (error) {
+      throw CorpusApiException('Réponse Hlang invalide : $error');
+    } on TypeError catch (error) {
+      throw CorpusApiException('Structure de fiche Hlang invalide : $error');
     }
   }
 
