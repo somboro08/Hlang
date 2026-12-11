@@ -27,8 +27,15 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		pool, err = pgxpool.New(ctx, cfg.DatabaseURL)
 		if err == nil { err = pool.Ping(ctx) }
+		if err == nil {
+			var bypassRLS bool
+			err = pool.QueryRow(ctx, `SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&bypassRLS)
+			if err == nil && !bypassRLS {
+				err = errors.New("DATABASE_URL role must have BYPASSRLS because Hlang public tables enforce RLS")
+			}
+		}
 		cancel()
-		if err != nil { logger.Error("database connection failed", "error", err); os.Exit(1) }
+		if err != nil { logger.Error("database connection or role verification failed", "error", err); os.Exit(1) }
 		defer pool.Close()
 	}
 	var verifier auth.TokenVerifier
