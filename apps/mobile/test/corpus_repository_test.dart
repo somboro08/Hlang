@@ -63,6 +63,32 @@ void main() {
     repository.close();
   });
 
+  test('does not serve stale detail cache after an authoritative 404', () async {
+    SharedPreferences.setMockInitialValues({
+      'hlang.corpus.detail.v1.item-1': jsonEncode({
+        'id': 'item-1',
+        'language_code': 'fr',
+        'type': 'lexical_entry',
+        'text': 'ancienne entrée',
+        'senses': [],
+        'translations': [],
+        'examples': [],
+      }),
+    });
+    final repository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((_) async => http.Response('', 404)),
+      ),
+    );
+
+    await expectLater(
+      repository.getItem('item-1'),
+      throwsA(isA<CorpusApiException>()),
+    );
+    repository.close();
+  });
+
   test('uses the last successful corpus cache when API is unavailable', () async {
     SharedPreferences.setMockInitialValues({
       'hlang.corpus.cache.v1.fr': jsonEncode([
