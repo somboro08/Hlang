@@ -92,6 +92,9 @@ class SupabaseAuthApi {
         emailConfirmationRequired: false,
       );
     }
+    if (payload['user'] is! Map) {
+      throw const SupabaseAuthException('Réponse d’inscription incomplète.');
+    }
     return const SignUpResult(
       sessionCreated: false,
       emailConfirmationRequired: true,
@@ -182,10 +185,7 @@ class SupabaseAuthApi {
 
     late final http.Response response;
     try {
-      final request = http.Request(
-        body == null ? 'POST' : 'POST',
-        _authUri(path, query),
-      )
+      final request = http.Request('POST', _authUri(path, query))
         ..headers.addAll(headers);
       if (body != null) request.body = jsonEncode(body);
       final streamed = await _client.send(request).timeout(_timeout);
