@@ -3,7 +3,6 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../../core/api/corpus_api.dart';
 import '../../core/api/corpus_repository.dart';
-import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 import 'word_detail_screen.dart';
 
@@ -18,7 +17,9 @@ class ExploreScreen extends StatefulWidget {
 class _ExploreScreenState extends State<ExploreScreen> {
   late final TextEditingController _controller;
   late final CorpusRepository _repository;
-  late Future<CorpusLoadResult> _itemsFuture;\n  late Future<List<CorpusLanguage>> _languagesFuture;\n  String _selectedLanguageCode = 'bba';
+  late Future<CorpusLoadResult> _itemsFuture;
+  late Future<List<CorpusLanguage>> _languagesFuture;
+  String _selectedLanguageCode = 'bba';
   String _selectedFilter = 'Tout';
 
   @override
@@ -26,7 +27,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
     _repository = CorpusRepository(api: CorpusApi());
-    _languagesFuture = _repository.listLanguages();\n    _itemsFuture = _loadItems();
+    _languagesFuture = _repository.listLanguages();
+    _itemsFuture = _loadItems();
   }
 
   Future<CorpusLoadResult> _loadItems() {
