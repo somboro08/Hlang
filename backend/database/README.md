@@ -26,6 +26,13 @@ La migration `001_linguistic_core.sql` crée les tables :
 
 Les identifiants contributeur sont des UUID sans clé étrangère pour ne pas coupler le noyau au fournisseur d'authentification. Une future migration d'intégration pourra les relier à Supabase Auth ou à un autre fournisseur.
 
+
+## Catalogue initial
+
+La migration `003_initial_language_catalog.sql` ajoute les langues de départ Français (`fr`) et Bariba (`bba`), l'espace Français → Bariba et des catégories générales (agriculture, nature, vie quotidienne, expressions et savoirs). Elle ne crée aucun mot ou traduction fictive : le corpus lexical doit provenir de contributions documentées.
+
+L'ordre d'application est strict : `001_linguistic_core.sql`, puis `002_audio_review_alignment.sql`, puis `003_initial_language_catalog.sql`.
+
 ## Exemple de parcours
 
 1. Créer les langues `fr` et `bba`, puis un espace Français → Bariba.
