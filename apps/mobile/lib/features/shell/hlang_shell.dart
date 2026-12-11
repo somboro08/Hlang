@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
@@ -29,6 +31,37 @@ class _HlangShellState extends State<HlangShell> {
     });
   }
 
+  Future<void> _checkpointBeforeLeavingExplore() async {
+    try {
+      final result = await widget.autosaveController.checkpointNow();
+      if (result.failed.isNotEmpty && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Certaines modifications restent à sauvegarder.'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('La sauvegarde a échoué. Réessaie avant de quitter Explorer.'),
+          ),
+        );
+      }
+    }
+  }
+
+  void _selectDestination(int index) {
+    if (_selectedIndex == 1 && index != 1) {
+      unawaited(_checkpointBeforeLeavingExplore());
+    }
+    setState(() {
+      _selectedIndex = index;
+      if (index == 1) _exploreInitialized = true;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
@@ -47,10 +80,7 @@ class _HlangShellState extends State<HlangShell> {
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) => setState(() {
-          _selectedIndex = index;
-          if (index == 1) _exploreInitialized = true;
-        }),
+        onDestinationSelected: _selectDestination,
         destinations: const [
           NavigationDestination(icon: Icon(Iconsax.home_2), label: 'Accueil'),
           NavigationDestination(icon: Icon(Iconsax.search_normal_1), label: 'Explorer'),
