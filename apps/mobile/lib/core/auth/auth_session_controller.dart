@@ -27,6 +27,7 @@ class AuthSessionController extends ChangeNotifier {
   AuthenticatedUserProfile? _profile;
   bool _busy = false;
   String? _message;
+  bool _disposed = false;
 
   AuthSessionStatus get status => _status;
   AuthenticatedUserProfile? get profile => _profile;
@@ -40,7 +41,7 @@ class AuthSessionController extends ChangeNotifier {
       credentials = await _tokenStore.read();
     } on Exception {
       _setSignedOut(message: 'Le stockage sécurisé est indisponible sur cet appareil.');
-      notifyListeners();
+      _notifyListeners();
       return;
     }
     if (credentials == null) {
@@ -50,7 +51,7 @@ class AuthSessionController extends ChangeNotifier {
 
     _busy = true;
     _message = null;
-    notifyListeners();
+    _notifyListeners();
     try {
       // Refresh if needed before asking the Go API for the profile.
       await _authApi.requireAccessToken();
@@ -74,7 +75,7 @@ class AuthSessionController extends ChangeNotifier {
       }
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyListeners();
     }
   }
 
@@ -114,20 +115,20 @@ class AuthSessionController extends ChangeNotifier {
   Future<void> signOut() async {
     _busy = true;
     _message = null;
-    notifyListeners();
+    _notifyListeners();
     try {
       await _authApi.signOut();
     } finally {
       _setSignedOut();
       _busy = false;
-      notifyListeners();
+      _notifyListeners();
     }
   }
 
   Future<void> _run(Future<void> Function() action) async {
     _busy = true;
     _message = null;
-    notifyListeners();
+    _notifyListeners();
     try {
       await action();
     } on SupabaseAuthException catch (error) {
@@ -140,7 +141,7 @@ class AuthSessionController extends ChangeNotifier {
       _message = 'Une erreur inattendue est survenue.';
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyListeners();
     }
   }
 
@@ -164,8 +165,13 @@ class AuthSessionController extends ChangeNotifier {
     _message = message;
   }
 
+  void _notifyListeners() {
+    if (!_disposed) notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _authApi.close();
     _profileApi.close();
     super.dispose();
