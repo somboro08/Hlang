@@ -69,7 +69,7 @@ create table if not exists review_tasks (
   id uuid primary key default gen_random_uuid(),
   translation_id uuid references translations(id) on delete cascade,
   audio_contribution_id uuid references audio_contributions(id) on delete cascade,
-  contributor_id uuid,
+  contributor_id uuid not null,
   status text not null default 'open'
     check (status in ('open', 'in_progress', 'accepted', 'rejected', 'cancelled', 'expired')),
   required_votes smallint not null default 2 check (required_votes between 1 and 20),
@@ -97,6 +97,43 @@ create table if not exists review_votes (
 
 create index if not exists review_votes_task_decision_idx
   on review_votes(task_id, decision);
+
+-- Derive the task author from the target row; callers cannot nominate another author.
+create or replace function set_review_task_author()
+returns trigger language plpgsql as $
+declare
+  target_author uuid;
+begin
+  if new.translation_id is not null then
+    select contributor_id into target_author
+    from translations where id = new.translation_id;
+  else
+    select contributor_id into target_author
+    from audio_contributions where id = new.audio_contribution_id;
+  end if;
+
+  if not found then
+    raise exception 'Review target does not exist';
+  end if;
+
+  if target_author is null then
+    raise exception 'Review target must have a contributor before it can be reviewed';
+  end if;
+
+  if new.contributor_id is not null and new.contributor_id <> target_author then
+    raise exception 'Review task author must match the contribution author';
+  end if;
+
+  new.contributor_id := target_author;
+  return new;
+end;
+$;
+
+drop trigger if exists review_tasks_set_author on review_tasks;
+create trigger review_tasks_set_author
+  before insert or update of translation_id, audio_contribution_id, contributor_id
+  on review_tasks
+  for each row execute function set_review_task_author();
 
 -- Keep the author on the task and enforce the no-self-review rule at the DB boundary.
 create or replace function prevent_self_review_vote()
