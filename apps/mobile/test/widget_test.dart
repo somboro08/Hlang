@@ -18,9 +18,9 @@ void main() {
         'exampleTarget': DraftFieldDefinition(id: 'exampleTarget'),
       },
     );
-    final autosave = DraftAutosaveController()..register(draft);
+    final exploreDraft = DraftSession(\n      repository: repository,\n      formId: 'test.explore',\n      schema: DraftSchema(version: 1),\n      fields: {\n        'languageCode': DraftFieldDefinition(id: 'languageCode'),\n        'searchQuery': DraftFieldDefinition(id: 'searchQuery'),\n        'categoryFilter': DraftFieldDefinition(id: 'categoryFilter'),\n      },\n    );\n    final autosave = DraftAutosaveController()..register(draft)..register(exploreDraft);
 
-    await tester.pumpWidget(HlangApp(contributionDraft: draft, autosaveController: autosave));
+    await tester.pumpWidget(HlangApp(contributionDraft: draft, exploreDraft: exploreDraft, autosaveController: autosave));
     await tester.pumpAndSettle();
 
     expect(find.text('Une langue,\nune richesse à découvrir.'), findsOneWidget);
