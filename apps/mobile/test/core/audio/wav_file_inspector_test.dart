@@ -40,6 +40,41 @@ void main() {
       );
     });
 
+    test('rejects a RIFF length that does not match the file', () async {
+      final bytes = _wavBytes(dataBytes: 32000);
+      ByteData.sublistView(bytes).setUint32(4, bytes.length, Endian.little);
+      final file = File('${temporaryDirectory.path}/bad-riff-size.wav');
+      await file.writeAsBytes(bytes);
+
+      expect(
+        () => WavFileInspector.inspect(file),
+        throwsA(isA<AudioCaptureException>()),
+      );
+    });
+
+    test('rejects inconsistent PCM byte rate and block alignment', () async {
+      final bytes = _wavBytes(dataBytes: 32000);
+      ByteData.sublistView(bytes).setUint32(28, 1, Endian.little);
+      final file = File('${temporaryDirectory.path}/bad-byte-rate.wav');
+      await file.writeAsBytes(bytes);
+
+      expect(
+        () => WavFileInspector.inspect(file),
+        throwsA(isA<AudioCaptureException>()),
+      );
+    });
+
+    test('rejects trailing bytes outside the declared data chunk', () async {
+      final bytes = [..._wavBytes(dataBytes: 32000), 0, 0, 0, 0];
+      final file = File('${temporaryDirectory.path}/trailing-data.wav');
+      await file.writeAsBytes(bytes);
+
+      expect(
+        () => WavFileInspector.inspect(file),
+        throwsA(isA<AudioCaptureException>()),
+      );
+    });
+
     test('rejects stereo recordings', () async {
       final file = File('${temporaryDirectory.path}/stereo.wav');
       await file.writeAsBytes(_wavBytes(dataBytes: 32000, channels: 2));
