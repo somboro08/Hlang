@@ -45,6 +45,33 @@ class CorpusItem {
 }
 
 
+class CorpusLanguage {
+  const CorpusLanguage({required this.code, required this.name, this.endonym, this.isActive = true});
+  final String code;
+  final String name;
+  final String? endonym;
+  final bool isActive;
+
+  String get displayName =>
+      endonym == null || endonym!.trim().isEmpty || endonym == name
+          ? name
+          : '$name · $endonym';
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'name': name,
+        if (endonym != null) 'endonym': endonym,
+        'is_active': isActive,
+      };
+
+  factory CorpusLanguage.fromJson(Map<String, dynamic> json) => CorpusLanguage(
+        code: json['code'] as String,
+        name: json['name'] as String,
+        endonym: json['endonym'] as String?,
+        isActive: json['is_active'] as bool? ?? true,
+      );
+}
+
 class CorpusSense {
   const CorpusSense({
     required this.id,
@@ -214,6 +241,35 @@ class CorpusApi {
 
   final http.Client _client;
   final Uri _baseUri;
+
+  Future<List<CorpusLanguage>> listLanguages() async {
+    final uri = _baseUri.resolve('/v1/languages');
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 8));
+    } on Exception catch (error) {
+      throw CorpusApiException('Impossible de charger les langues : $error');
+    }
+    if (response.statusCode != 200) {
+      throw CorpusApiException(
+        'Le catalogue des langues est indisponible (statut ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) throw const FormatException('Expected a JSON array');
+      return decoded
+          .map((entry) => CorpusLanguage.fromJson(Map<String, dynamic>.from(entry as Map)))
+          .where((language) => language.isActive)
+          .toList(growable: false);
+    } on FormatException catch (error) {
+      throw CorpusApiException('Catalogue des langues invalide : $error');
+    } on TypeError catch (error) {
+      throw CorpusApiException('Structure du catalogue invalide : $error');
+    }
+  }
 
   Future<List<CorpusItem>> listItems({
     required String languageCode,
