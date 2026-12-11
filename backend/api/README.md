@@ -37,7 +37,7 @@ The API resolves identity using the stable `iss + sub` pair; e-mail is not an ac
 5. Set the Go service variables:
    - `OIDC_ISSUER=https://<project-ref>.supabase.co/auth/v1`
    - `OIDC_AUDIENCE=authenticated`
-   - `DATABASE_URL` to Hlang's application database connection string.
+   - `DATABASE_URL` to Hlang's server-side PostgreSQL connection string. The Go API checks at startup that the connected role has `BYPASSRLS`; the current schema has no client-facing RLS policies. Use the Supabase `postgres` database role (or a deliberately provisioned equivalent) and never expose this URL or password to Flutter.
 
 Use the Supabase **publishable** key in the Flutter client. Never ship a Supabase secret/service-role key in the app. The publishable key identifies the project; it is not a user credential. The user's access token is sent as the Bearer token. Keep the Supabase database service-role/secret key out of the mobile app and out of logs.
 
@@ -74,7 +74,7 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 - Authorization headers and tokens are not written to request logs.
 - Public corpus read routes remain available without authentication through the Go API.
 - Flutter must never access application tables through the Supabase Data API. All application-data access goes through the Go API.
-- RLS is enabled on every current `public` table. No `anon` or `authenticated` policies are created; the Go API uses a trusted server-side PostgreSQL connection. The `postgres` role was verified as `BYPASSRLS`; `anon` and `authenticated` do not bypass RLS.
+- RLS is enabled on every current `public` table. No `anon` or `authenticated` policies are created; the Go API uses a trusted server-side PostgreSQL connection. The Supabase `postgres` role was verified as `BYPASSRLS`; `anon` and `authenticated` do not bypass RLS. The API refuses to start if its actual `DATABASE_URL` role does not have `BYPASSRLS`.
 
 ## Remaining before production
 
