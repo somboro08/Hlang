@@ -204,7 +204,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       ),
                       const SizedBox(height: 10),
                       if (filtered.isEmpty)
-                        _ApiState(
+                        const _ApiState(
                           icon: Iconsax.search_status,
                           title: 'Aucune entrée pour le moment',
                           message:
