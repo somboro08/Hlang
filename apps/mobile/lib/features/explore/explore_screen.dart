@@ -188,7 +188,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           ),
                           child: const Row(
                             children: [
-                              Icon(Iconsax.wifi_square, color: HlangColors.blue, size: 18),
+                              Icon(Iconsax.info_circle, color: HlangColors.blue, size: 18),
                               SizedBox(width: 9),
                               Expanded(
                                 child: Text(
