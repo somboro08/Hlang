@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../../core/api/corpus_api.dart';
+import '../../core/api/corpus_repository.dart';
 import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 
@@ -16,20 +17,20 @@ class WordDetailScreen extends StatefulWidget {
 }
 
 class _WordDetailScreenState extends State<WordDetailScreen> {
-  late final CorpusApi _api;
+  late final CorpusRepository _repository;
   late Future<CorpusItemDetail?> _detailFuture;
 
   @override
   void initState() {
     super.initState();
-    _api = CorpusApi();
+    _repository = CorpusRepository(api: CorpusApi());
     _detailFuture = _loadDetail();
   }
 
   Future<CorpusItemDetail?> _loadDetail() {
     final id = widget.itemId;
     if (id == null) return Future.value(null);
-    return _api.getItem(id);
+    return _repository.getItem(id);
   }
 
   @override
@@ -42,7 +43,7 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
 
   @override
   void dispose() {
-    _api.close();
+    _repository.close();
     super.dispose();
   }
 
