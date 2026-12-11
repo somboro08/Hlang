@@ -3,16 +3,27 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
+
+import '../../core/auth/auth_session_controller.dart';
+import '../account/account_screen.dart';
 import '../contribute/contribution_screen.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
 import '../learn/learn_screen.dart';
 
 class HlangShell extends StatefulWidget {
-  const HlangShell({required this.contributionDraft, required this.exploreDraft, required this.autosaveController, super.key});
+  const HlangShell({
+    required this.contributionDraft,
+    required this.exploreDraft,
+    required this.autosaveController,
+    required this.authSession,
+    super.key,
+  });
+
   final DraftSession contributionDraft;
   final DraftSession exploreDraft;
   final DraftAutosaveController autosaveController;
+  final AuthSessionController authSession;
 
   @override
   State<HlangShell> createState() => _HlangShellState();
@@ -71,11 +82,20 @@ class _HlangShellState extends State<HlangShell> {
         onContribute: () => setState(() => _selectedIndex = 2),
       ),
       _exploreInitialized
-          ? ExploreScreen(initialQuery: _searchQuery, draft: widget.exploreDraft, autosaveController: widget.autosaveController)
+          ? ExploreScreen(
+              initialQuery: _searchQuery,
+              draft: widget.exploreDraft,
+              autosaveController: widget.autosaveController,
+            )
           : const SizedBox.shrink(),
-      ContributionScreen(draft: widget.contributionDraft, autosaveController: widget.autosaveController),
+      ContributionScreen(
+        draft: widget.contributionDraft,
+        autosaveController: widget.autosaveController,
+      ),
       const LearnScreen(),
+      AccountScreen(authSession: widget.authSession),
     ];
+
     return Scaffold(
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
@@ -86,6 +106,7 @@ class _HlangShellState extends State<HlangShell> {
           NavigationDestination(icon: Icon(Iconsax.search_normal_1), label: 'Explorer'),
           NavigationDestination(icon: Icon(Iconsax.add_circle), label: 'Contribuer'),
           NavigationDestination(icon: Icon(Iconsax.book_1), label: 'Apprendre'),
+          NavigationDestination(icon: Icon(Icons.person_outline), label: 'Compte'),
         ],
       ),
     );
