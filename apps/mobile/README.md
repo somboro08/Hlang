@@ -28,7 +28,8 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 - Cache local des listes et fiches déjà consultées ; l'exploration et les fiches précédemment synchronisées restent accessibles sans réseau.
 - Fondation d'authentification Supabase : inscription/connexion par e-mail et mot de passe, renouvellement du couple access/refresh token, déconnexion distante au mieux et déconnexion locale même hors ligne. Les jetons restent dans `flutter_secure_storage` (Keystore/Keychain), jamais dans Continuum.
 - Le client Supabase est limité à Auth : toutes les données applicatives passent par l'API Go.
+- Onglet Compte avec écrans de connexion et d'inscription, état de confirmation e-mail, restauration de session et déconnexion.
 
 ## À venir
 
-Écran et parcours UX de connexion/inscription, configuration du fournisseur e-mail, clé de signature JWT asymétrique, scaffolding Android/iOS, synchronisation hors ligne des nouvelles contributions, sélection dynamique de langue, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
+Configuration du fournisseur e-mail, clé de signature JWT asymétrique, scaffolding Android/iOS, synchronisation hors ligne des nouvelles contributions, sélection dynamique de langue, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
