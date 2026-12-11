@@ -113,10 +113,13 @@ class ReviewTally {
       switch (vote.decision) {
         case ReviewDecision.approve:
           approvals++;
+          break;
         case ReviewDecision.reject:
           rejections++;
+          break;
         case ReviewDecision.needsRevision:
           revisionRequests++;
+          break;
       }
     }
 
