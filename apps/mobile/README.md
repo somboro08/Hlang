@@ -7,7 +7,7 @@ Application Flutter de Hlang. Cette première tranche pose l'identité visuelle,
 ```bash
 cd apps/mobile
 flutter pub get
-flutter run
+flutter run --dart-define=HLANG_API_BASE_URL=http://10.0.2.2:8080
 ```
 
 Flutter 3.32+ et Dart 3.3+ sont requis.
@@ -21,7 +21,7 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 ## Périmètre actuel
 
 - Interface mobile française, avec un espace initial configuré Français → Bariba.
-- Accueil de découverte, recherche locale de démonstration et univers thématiques.
+- Accueil de découverte et exploration alimentée par `GET /v1/items` de l'API Go. L'API est configurable avec `HLANG_API_BASE_URL`; `10.0.2.2` correspond à l'émulateur Android. Sur un appareil physique, utiliser l'adresse LAN du serveur ou l'URL HTTPS déployée.
 - Fiche lexicale de démonstration sans inventer de traduction Bariba.
 - Formulaire de contribution avec sauvegarde de brouillon Continuum et checkpoint au passage en arrière-plan.
 - Portail d'apprentissage : alphabet, orthographe, grammaire, vocabulaire et clavier.
@@ -29,4 +29,4 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 
 ## À venir
 
-Authentification, backend et synchronisation, modèle relationnel linguistique, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
+Authentification, cache local du corpus et synchronisation hors ligne, fiches détaillées, modèle relationnel linguistique complet, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
