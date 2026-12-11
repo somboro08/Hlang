@@ -10,21 +10,38 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `GET /v1/languages`: active languages from PostgreSQL.
 - `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries. `language_code` is required; `limit` is between 1 and 100.
 - `GET /v1/items/{id}`: public entry with meanings, accepted translations and examples.
-- `GET /v1/me`: authenticated Hlang profile. Available only when OIDC and PostgreSQL are configured. First successful authentication creates the internal account and profile transactionally.
+- `GET /v1/me`: authenticated Hlang profile. Available only when Supabase Auth and PostgreSQL are configured. First successful authentication creates the internal account and profile transactionally.
 
-## Configuration
+## Supabase Auth configuration
+
+Hlang uses Supabase Auth as its identity provider. The mobile app authenticates with Supabase using Authorization Code + PKCE and sends the Supabase **access token** to the Go API.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `8080` | HTTP listening port |
 | `APP_ENV` | `development` | Environment label |
-| `DATABASE_URL` | unset | PostgreSQL connection URL |
-| `OIDC_ISSUER` | unset | Exact HTTPS issuer URL from the identity provider |
-| `OIDC_AUDIENCE` | unset | Audience/client identifier expected by the API |
+| `DATABASE_URL` | unset | PostgreSQL connection URL for Hlang's application data |
+| `OIDC_ISSUER` | unset | Exact Supabase Auth issuer, e.g. `https://<project-ref>.supabase.co/auth/v1` |
+| `OIDC_AUDIENCE` | unset | `authenticated` for non-anonymous Supabase user access tokens |
 
-OIDC variables must be configured together. If configured, the API discovers provider metadata at startup and fails closed if discovery fails. OIDC also requires `DATABASE_URL`. The verifier checks signature, issuer, audience and token validity using provider JWKS. The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key.
+OIDC variables must be configured together. Authentication also requires `DATABASE_URL`. The API obtains public signing keys from `{OIDC_ISSUER}/.well-known/jwks.json`; it does not use a service-role/secret key to verify users. Verification checks the cryptographic signature, issuer, audience, expiration and not-before claims. It additionally requires `role=authenticated` and `is_anonymous=false`. A Supabase project using only legacy symmetric HS256 signing cannot be verified through public JWKS: configure an asymmetric signing key (ES256 or RS256) in Supabase before enabling this integration.
 
-The mobile app must use Authorization Code + PKCE with the system browser. Never embed a client secret in Flutter. Store tokens only in Android Keystore/iOS Keychain; never put them in Continuum drafts, logs or ordinary preferences.
+The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key. The display name is profile data only: values from `user_metadata` are never used for authorization.
+
+### Supabase dashboard setup
+
+1. Select the dedicated Supabase project for Hlang.
+2. In Authentication settings, configure the sign-in methods Hlang will offer (email/password and/or OTP; social providers can be added later).
+3. Configure the app's allowed redirect URLs for the Android and iOS callback schemes once those identifiers are finalized.
+4. In JWT Signing Keys, ensure an asymmetric signing key (ES256 or RS256) is active. Keep the previous key during any planned rotation until all old tokens have expired.
+5. Set the Go service variables:
+   - `OIDC_ISSUER=https://<project-ref>.supabase.co/auth/v1`
+   - `OIDC_AUDIENCE=authenticated`
+   - `DATABASE_URL` to Hlang's application database connection string.
+
+Use the Supabase **publishable** key in the Flutter client. Never ship a Supabase secret/service-role key in the app. The publishable key identifies the project; it is not a user credential. The user's access token is sent as the Bearer token. Keep the Supabase database service-role/secret key out of the mobile app and out of logs.
+
+The mobile app must use Authorization Code + PKCE with the system browser. Store tokens only in Android Keystore/iOS Keychain through the secure token store; never put them in Continuum drafts, logs or ordinary preferences.
 
 Run locally:
 
@@ -49,15 +66,16 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 ## Security invariants
 
 - The client cannot choose its internal user UUID, issuer, subject or role.
-- Only verified bearer tokens can reach `/v1/me`.
-- Missing, malformed, expired, wrong-issuer and wrong-audience tokens are rejected.
+- Only verified non-anonymous Supabase access tokens can reach `/v1/me`.
+- Missing, malformed, expired, wrong-issuer, wrong-audience and invalid-signature tokens are rejected.
 - Suspended/deleted accounts cannot load a profile.
 - Email is optional and never used as the stable identity key.
+- User-editable `user_metadata` is used only as a display-name fallback, never for authorization.
 - Authorization headers and tokens are not written to request logs.
 - Public corpus read routes remain available without authentication.
 
 ## Remaining before production
 
-The OIDC provider and its mobile redirect configuration must be selected and configured. Flutter's native Android/iOS project scaffolding and Authorization Code + PKCE browser flow must then be wired to the provider. Profile editing, rate limiting, refresh-token rotation/revocation, account deletion, RLS/policies, object storage, write endpoints, monitoring and production migration execution remain separate tasks.
+The dedicated Hlang Supabase project must be identified and configured, then the database migrations must be applied to the intended environment. Flutter's native Android/iOS project scaffolding and Supabase Authorization Code + PKCE browser flow must then be wired to the provider. Profile editing, refresh-token lifecycle, account deletion, RLS/policies for any direct client database access, object storage, write endpoints, rate limiting, monitoring and production migration execution remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
