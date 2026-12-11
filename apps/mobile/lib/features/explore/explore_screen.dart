@@ -243,7 +243,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) =>
-                                      WordDetailScreen(word: item.text),
+                                      WordDetailScreen(word: item.text, itemId: item.id),
                                 ),
                               ),
                             ),
