@@ -19,7 +19,15 @@ class ExploreScreen extends StatefulWidget {
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availableFilters = [\n    'Tout',\n    'Agriculture',\n    'Nature',\n    'Vie quotidienne',\n    'Expressions',\n    'Savoirs',\n  ];
+class _ExploreScreenState extends State<ExploreScreen> {
+  static const _availableFilters = [
+    'Tout',
+    'Agriculture',
+    'Nature',
+    'Vie quotidienne',
+    'Expressions',
+    'Savoirs',
+  ];
   late final TextEditingController _controller;
   late final CorpusRepository _repository;
   late Future<CorpusLoadResult> _itemsFuture;
@@ -32,7 +40,8 @@ class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availa
     super.initState();
     final values = widget.draft.values;
     _selectedLanguageCode = values['languageCode'] as String? ?? 'bba';
-    final savedFilter = values['categoryFilter'] as String? ?? 'Tout';\n    _selectedFilter = _availableFilters.contains(savedFilter) ? savedFilter : 'Tout';
+    final savedFilter = values['categoryFilter'] as String? ?? 'Tout';
+    _selectedFilter = _availableFilters.contains(savedFilter) ? savedFilter : 'Tout';
     _controller = TextEditingController(text: values['searchQuery'] as String? ?? widget.initialQuery);
     _repository = CorpusRepository(api: CorpusApi());
     _languagesFuture = _repository.listLanguages();
@@ -138,6 +147,7 @@ class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availa
                             setState(() {
                               _selectedLanguageCode = selected;
                               _itemsFuture = _loadItems();
+                              unawaited(_persistExploreField('languageCode', selected));
                             });
                           });
                         }
@@ -158,6 +168,8 @@ class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availa
                               _selectedLanguageCode = code;
                               _selectedFilter = 'Tout';
                               _itemsFuture = _loadItems();
+                              unawaited(_persistExploreField('languageCode', code));
+                              unawaited(_persistExploreField('categoryFilter', 'Tout'));
                             });
                           },
                         );
@@ -181,6 +193,7 @@ class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availa
                           onPressed: () {
                             _controller.clear();
                             setState(() {});
+                            unawaited(_persistExploreField('searchQuery', ''));
                           },
                           icon: const Icon(
                             Iconsax.close_circle,
@@ -195,19 +208,14 @@ class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availa
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          for (final filter in [
-                            'Tout',
-                            'Agriculture',
-                            'Nature',
-                            'Vie quotidienne',
-                            'Expressions',
-                            'Savoirs',
-                          ])
+                          for (final filter in _availableFilters)
                             ChoiceChip(
                               label: Text(filter),
                               selected: _selectedFilter == filter,
-                              onSelected: (_) =>
-                                  setState(() => _selectedFilter = filter),
+                              onSelected: (_) {
+                                setState(() => _selectedFilter = filter);
+                                unawaited(_persistExploreField('categoryFilter', filter));
+                              },
                               selectedColor: HlangColors.blueSoft,
                               backgroundColor: const Color(0xFFF6F8FC),
                               side: BorderSide(
