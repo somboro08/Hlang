@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../../core/api/corpus_api.dart';
+import '../../core/api/corpus_repository.dart';
 import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 import 'word_detail_screen.dart';
@@ -16,20 +17,20 @@ class ExploreScreen extends StatefulWidget {
 
 class _ExploreScreenState extends State<ExploreScreen> {
   late final TextEditingController _controller;
-  late final CorpusApi _api;
-  late Future<List<CorpusItem>> _itemsFuture;
+  late final CorpusRepository _repository;
+  late Future<CorpusLoadResult> _itemsFuture;
   String _selectedFilter = 'Tout';
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
-    _api = CorpusApi();
+    _repository = CorpusRepository(api: CorpusApi());
     _itemsFuture = _loadItems();
   }
 
-  Future<List<CorpusItem>> _loadItems() {
-    return _api.listItems(
+  Future<CorpusLoadResult> _loadItems() {
+    return _repository.listItems(
       languageCode: LanguageWorkspace.initial.source.code,
       limit: 100,
     );
@@ -50,7 +51,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   void dispose() {
     _controller.dispose();
-    _api.close();
+    _repository.close();
     super.dispose();
   }
 
@@ -62,7 +63,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       child: FutureBuilder<List<CorpusItem>>(
         future: _itemsFuture,
         builder: (context, snapshot) {
-          final allItems = snapshot.data ?? const <CorpusItem>[];
+          final loadResult = snapshot.data;
+          final allItems = loadResult?.items ?? const <CorpusItem>[];
           final filtered = allItems.where((item) {
             final category = item.categoryLabel ?? 'Sans catégorie';
             final matchesQuery = query.isEmpty ||
@@ -176,6 +178,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         onAction: _retry,
                       )
                     else ...[
+                      if (loadResult?.isFromCache == true) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: HlangColors.blueTint,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Iconsax.wifi_square, color: HlangColors.blue, size: 18),
+                              SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  'Mode hors ligne : affichage de la dernière version du corpus synchronisée.',
+                                  style: TextStyle(fontSize: 11, color: HlangColors.secondaryInk),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       Row(
                         children: [
                           Text(
