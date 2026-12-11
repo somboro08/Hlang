@@ -60,6 +60,28 @@ void main() {
       );
     });
 
+
+    test('restores an audio file only from the private draft directory', () async {
+      final support = Directory('${temporaryDirectory.path}/support');
+      final privateDrafts = Directory('${support.path}/audio_drafts');
+      await privateDrafts.create(recursive: true);
+      final privateFile = File('${privateDrafts.path}/saved.wav');
+      await privateFile.writeAsBytes(_wavBytes(dataBytes: 32000));
+      final outsideFile = File('${temporaryDirectory.path}/outside.wav');
+      await outsideFile.writeAsBytes(_wavBytes(dataBytes: 32000));
+      final service = AudioCaptureService(
+        supportDirectory: () async => support,
+      );
+
+      final restored = await service.restore(privateFile.path);
+      final rejected = await service.restore(outsideFile.path);
+
+      expect(restored, isNotNull);
+      expect(restored!.durationMs, 1000);
+      expect(restored.checksumSha256, hasLength(64));
+      expect(rejected, isNull);
+    });
+
     test('rejects empty audio payloads', () async {
       final file = File('${temporaryDirectory.path}/empty.wav');
       await file.writeAsBytes(_wavBytes(dataBytes: 0));
