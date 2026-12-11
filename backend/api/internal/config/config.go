@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -24,8 +25,9 @@ func Load() (Config, error) {
 	if cfg.Environment == "" {
 		cfg.Environment = "development"
 	}
-	if strings.ContainsAny(cfg.Port, " \t\r\n:/") {
-		return Config{}, fmt.Errorf("PORT must be a valid TCP port number")
+	port, err := strconv.Atoi(cfg.Port)
+	if err != nil || port < 1 || port > 65535 {
+		return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535")
 	}
 	return cfg, nil
 }
