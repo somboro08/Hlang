@@ -38,8 +38,7 @@ func NewOIDCVerifier(ctx context.Context, issuer, audience string) (*OIDCVerifie
 	}
 
 	// Supabase Auth publishes its signing keys directly at this endpoint.
-	// Avoid relying on generic OIDC discovery, which is not the JWKS contract
-	// used by Supabase access-token verification.
+	// Avoid relying on generic OIDC discovery for access-token verification.
 	jwksURL := fmt.Sprintf("%s/.well-known/jwks.json", issuer)
 	keySet := oidc.NewRemoteKeySet(ctx, jwksURL)
 
@@ -47,6 +46,9 @@ func NewOIDCVerifier(ctx context.Context, issuer, audience string) (*OIDCVerifie
 		issuer: issuer,
 		verifier: oidc.NewVerifier(issuer, keySet, &oidc.Config{
 			ClientID: audience,
+			// Supabase's asymmetric signing keys use ES256 or RS256.
+			// Do not accept symmetric HS256 tokens via a shared secret.
+			SupportedSigningAlgs: []string{"ES256", "RS256"},
 		}),
 	}, nil
 }
@@ -77,9 +79,8 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		return nil, err
 	}
 
-	// Only real authenticated-user access tokens may create or resolve Hlang
-	// accounts. Supabase anonymous sessions also use the "authenticated"
-	// Postgres role, so is_anonymous must be checked separately.
+	// Anonymous Supabase sessions also use the "authenticated" Postgres role.
+	// Require both claims before creating or resolving a Hlang account.
 	if claims.Role != "authenticated" || claims.IsAnonymous {
 		return nil, errors.New("Supabase token is not for a non-anonymous authenticated user")
 	}
