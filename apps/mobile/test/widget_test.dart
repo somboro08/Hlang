@@ -33,8 +33,7 @@ void main() {
     await tester.pumpWidget(HlangApp(contributionDraft: draft, exploreDraft: exploreDraft, autosaveController: autosave));
     await tester.pumpAndSettle();
 
-    expect(find.text('Une langue,
-une richesse à découvrir.'), findsOneWidget);
+    expect(find.text('Une langue,\nune richesse à découvrir.'), findsOneWidget);
     expect(find.text('Explorer par univers'), findsOneWidget);
 
     await autosave.dispose(flushPending: false);
