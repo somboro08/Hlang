@@ -18,7 +18,7 @@ class ExploreScreen extends StatefulWidget {
 class _ExploreScreenState extends State<ExploreScreen> {
   late final TextEditingController _controller;
   late final CorpusRepository _repository;
-  late Future<CorpusLoadResult> _itemsFuture;
+  late Future<CorpusLoadResult> _itemsFuture;\n  late Future<List<CorpusLanguage>> _languagesFuture;\n  String _selectedLanguageCode = 'bba';
   String _selectedFilter = 'Tout';
 
   @override
@@ -26,12 +26,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
     _repository = CorpusRepository(api: CorpusApi());
-    _itemsFuture = _loadItems();
+    _languagesFuture = _repository.listLanguages();\n    _itemsFuture = _loadItems();
   }
 
   Future<CorpusLoadResult> _loadItems() {
     return _repository.listItems(
-      languageCode: LanguageWorkspace.initial.source.code,
+      languageCode: _selectedLanguageCode,
       limit: 100,
     );
   }
@@ -100,6 +100,48 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
+                    FutureBuilder<List<CorpusLanguage>>(
+                      future: _languagesFuture,
+                      builder: (context, languageSnapshot) {
+                        final languages = languageSnapshot.data ?? const <CorpusLanguage>[];
+                        if (languageSnapshot.hasError || languages.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        final selected = languages.any((language) => language.code == _selectedLanguageCode)
+                            ? _selectedLanguageCode
+                            : languages.first.code;
+                        if (selected != _selectedLanguageCode) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted || _selectedLanguageCode == selected) return;
+                            setState(() {
+                              _selectedLanguageCode = selected;
+                              _itemsFuture = _loadItems();
+                            });
+                          });
+                        }
+                        return DropdownButtonFormField<String>(
+                          value: selected,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Langue du corpus',
+                            prefixIcon: Icon(Iconsax.translate, color: HlangColors.blue),
+                          ),
+                          items: languages.map((language) => DropdownMenuItem<String>(
+                            value: language.code,
+                            child: Text(language.displayName, overflow: TextOverflow.ellipsis),
+                          )).toList(growable: false),
+                          onChanged: (code) {
+                            if (code == null || code == _selectedLanguageCode) return;
+                            setState(() {
+                              _selectedLanguageCode = code;
+                              _selectedFilter = 'Tout';
+                              _itemsFuture = _loadItems();
+                            });
+                          },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
                     TextField(
                       controller: _controller,
                       onChanged: (_) => setState(() {}),
