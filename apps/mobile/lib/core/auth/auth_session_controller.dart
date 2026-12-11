@@ -50,11 +50,21 @@ class AuthSessionController extends ChangeNotifier {
       _status = AuthSessionStatus.signedIn;
       await _loadProfile();
     } on SupabaseAuthException catch (error) {
-      _setSignedOut(message: error.message);
+      if (error.statusCode == 400 || error.statusCode == 401 || error.statusCode == 403) {
+        _setSignedOut(message: error.message);
+      } else {
+        // Keep the local session when refresh fails because the device is offline.
+        _status = AuthSessionStatus.signedIn;
+        _message = error.message;
+      }
     } on AuthProfileApiException catch (error) {
-      // The token can be valid even while the Go API is temporarily offline.
-      _status = AuthSessionStatus.signedIn;
-      _message = error.message;
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        _setSignedOut(message: error.message);
+      } else {
+        // The token can be valid even while the Go API is temporarily offline.
+        _status = AuthSessionStatus.signedIn;
+        _message = error.message;
+      }
     } finally {
       _busy = false;
       notifyListeners();
@@ -133,7 +143,11 @@ class AuthSessionController extends ChangeNotifier {
       _message = null;
     } on AuthProfileApiException catch (error) {
       _profile = null;
-      _message = error.message;
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        _setSignedOut(message: error.message);
+      } else {
+        _message = error.message;
+      }
     }
   }
 
