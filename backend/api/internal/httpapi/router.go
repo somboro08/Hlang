@@ -2,6 +2,7 @@ package httpapi
 
 import (
  "context"
+	"errors"
  "encoding/json"
  "log/slog"
  "net/http"
@@ -9,7 +10,8 @@ import (
  "strings"
  "time"
 
- "github.com/jackc/pgx/v5/pgxpool"
+ "github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
  "hlang/backend/api/internal/corpus"
 )
@@ -35,6 +37,7 @@ func NewRouter(deps Dependencies) http.Handler {
  mux.HandleFunc("GET /v1/meta", r.metadata)
  mux.HandleFunc("GET /v1/languages", r.listLanguages)
  mux.HandleFunc("GET /v1/items", r.listItems)
+	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
  return securityHeaders(requestLogger(logger, mux))
 }
 
@@ -107,6 +110,52 @@ func (r *Router) listItems(w http.ResponseWriter, req *http.Request) {
  }
  writeJSON(w, http.StatusOK, items)
 }
+
+func (r *Router) getItem(w http.ResponseWriter, req *http.Request) {
+	if r.corpus == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database_unavailable"})
+		return
+	}
+	id := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(id) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_item_id_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	item, err := r.corpus.GetItem(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "item_not_found"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("get corpus item failed", "error", err, "item_id", id)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_get_item"})
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func validUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for index, char := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') ||
+			(char >= 'a' && char <= 'f') ||
+			(char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func validLanguageCode(code string) bool {
  if len(code) < 2 || len(code) > 16 { return false }
  for _, char := range code {
