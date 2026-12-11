@@ -124,12 +124,14 @@ class WavFileInspector {
 
 class AudioCaptureService {
   AudioCaptureService({
-    AudioRecorder? recorder,
+    AudioRecorder Function()? recorderFactory,
     Future<Directory> Function()? supportDirectory,
-  })  : _recorder = recorder ?? AudioRecorder(),
+  })  : _recorderFactory = recorderFactory ?? AudioRecorder.new,
         _supportDirectory = supportDirectory ?? getApplicationSupportDirectory;
 
-  final AudioRecorder _recorder;
+  final AudioRecorder Function() _recorderFactory;
+  AudioRecorder? _recorder;
+  AudioRecorder get _activeRecorder => _recorder ??= _recorderFactory();
   final Future<Directory> Function() _supportDirectory;
   String? _activePath;
 
@@ -145,7 +147,7 @@ class AudioCaptureService {
       throw const AudioCaptureException('recording_already_active');
     }
 
-    final permitted = await _recorder.hasPermission();
+    final permitted = await _activeRecorder.hasPermission();
     if (!permitted) {
       throw const AudioCaptureException('microphone_permission_denied');
     }
@@ -157,7 +159,7 @@ class AudioCaptureService {
     );
 
     try {
-      await _recorder.start(
+      await _activeRecorder.start(
         const RecordConfig(
           encoder: AudioEncoder.wav,
           sampleRate: WavFileInspector.expectedSampleRateHz,
@@ -185,11 +187,11 @@ class AudioCaptureService {
 
     String? returnedPath;
     try {
-      returnedPath = await _recorder.stop();
+      returnedPath = await _activeRecorder.stop();
     } catch (_) {
       _activePath = null;
       try {
-        await _recorder.cancel();
+        await _activeRecorder.cancel();
       } catch (_) {
         // Preserve the original stop failure; partial files are removed below.
       }
@@ -283,7 +285,10 @@ class AudioCaptureService {
   }
 
   Future<void> dispose() async {
+    final recorder = _recorder;
+    if (recorder == null) return;
     if (_activePath != null) await cancel();
-    await _recorder.dispose();
+    await recorder.dispose();
+    _recorder = null;
   }
 }
