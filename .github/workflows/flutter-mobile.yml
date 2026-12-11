@@ -37,19 +37,19 @@ jobs:
       - name: Test
         run: flutter test
       - name: Set up Java for Android Gradle
-        if: hashFiles('apps/mobile/android/gradlew') != ''
+        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
       - name: Cache Gradle dependencies
-        if: hashFiles('apps/mobile/android/gradlew') != ''
+        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: gradle/actions/setup-gradle@v4
       - name: Build Android debug APK
-        if: hashFiles('apps/mobile/android/gradlew') != ''
+        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         run: flutter build apk --debug
       - name: Upload Android debug APK
-        if: hashFiles('apps/mobile/android/gradlew') != ''
+        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: actions/upload-artifact@v4
         with:
           name: hlang-android-debug
