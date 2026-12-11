@@ -6,7 +6,8 @@ import '../features/shell/hlang_shell.dart';
 
 class HlangApp extends StatefulWidget {
   const HlangApp({required this.contributionDraft, required this.exploreDraft, required this.autosaveController, super.key});
-  final DraftSession contributionDraft;\n  final DraftSession exploreDraft;
+  final DraftSession contributionDraft;
+  final DraftSession exploreDraft;
   final DraftAutosaveController autosaveController;
 
   @override
