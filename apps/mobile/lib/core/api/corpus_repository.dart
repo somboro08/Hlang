@@ -49,8 +49,9 @@ class CorpusRepository {
       }
       return CorpusLoadResult(items: items, isFromCache: false);
     } on CorpusApiException catch (error) {
+      final statusCode = error.statusCode;
       if (query.trim().isNotEmpty ||
-          (error.statusCode != null && error.statusCode! < 500)) {
+          (statusCode != null && statusCode < 500)) {
         rethrow;
       }
       final cached = await _readCache(languageCode);
@@ -74,7 +75,8 @@ class CorpusRepository {
       }
       return detail;
     } on CorpusApiException catch (error) {
-      if (error.statusCode != null && error.statusCode! < 500) rethrow;
+      final statusCode = error.statusCode;
+      if (statusCode != null && statusCode < 500) rethrow;
       final cached = await _readDetailCache(id);
       if (cached == null) rethrow;
       return cached;
