@@ -6,6 +6,24 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('loads active languages from the API', () async {
+    final client = CorpusApi(
+      baseUrl: 'https://api.hlang.test',
+      client: MockClient((request) async {
+        expect(request.url.path, '/v1/languages');
+        return http.Response(jsonEncode([
+          {'code': 'fr', 'name': 'Français', 'endonym': 'Français', 'is_active': true},
+          {'code': 'bba', 'name': 'Bariba', 'is_active': true},
+          {'code': 'xx', 'name': 'Inactive', 'is_active': false},
+        ]), 200);
+      }),
+    );
+    final languages = await client.listLanguages();
+    expect(languages.map((language) => language.code), ['fr', 'bba']);
+    expect(languages.last.displayName, 'Bariba');
+    client.close();
+  });
+
   test('parses a corpus item returned by the API', () async {
     final client = CorpusApi(
       baseUrl: 'https://api.hlang.test',
