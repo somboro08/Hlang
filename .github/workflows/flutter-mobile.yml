@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: hlang-flutter-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-and-android:
     runs-on: ubuntu-latest
