@@ -14,7 +14,7 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 
 ## Supabase Auth configuration
 
-Hlang uses Supabase Auth as its identity provider. The mobile app authenticates with Supabase using Authorization Code + PKCE and sends the Supabase **access token** to the Go API.
+Hlang uses Supabase Auth as its identity provider. The current Flutter authentication foundation uses Supabase Auth's e-mail/password endpoints, stores the access/refresh token pair in Android Keystore/iOS Keychain through `flutter_secure_storage`, and sends the Supabase **access token** to the Go API. Magic-link and social OAuth flows are not wired yet; when added, they must use Authorization Code + PKCE and registered native deep links.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ The API resolves identity using the stable `iss + sub` pair; e-mail is not an ac
 
 Use the Supabase **publishable** key in the Flutter client. Never ship a Supabase secret/service-role key in the app. The publishable key identifies the project; it is not a user credential. The user's access token is sent as the Bearer token. Keep the Supabase database service-role/secret key out of the mobile app and out of logs.
 
-The mobile app must use Authorization Code + PKCE with the system browser. Store tokens only in Android Keystore/iOS Keychain through the secure token store; never put them in Continuum drafts, logs or ordinary preferences.
+For the current e-mail/password flow, keep the publishable key as a build-time public configuration value and store tokens only in Android Keystore/iOS Keychain through `AuthTokenStore`; never put them in Continuum drafts, logs or ordinary preferences. Future magic-link/social OAuth flows must use Authorization Code + PKCE with the system browser and registered native deep links.
 
 Run locally:
 
@@ -78,6 +78,6 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding and Supabase Authorization Code + PKCE browser flow must still be wired to the provider. Profile editing, refresh-token lifecycle, account deletion, private object storage, write endpoints, rate limiting, monitoring and production deployment remain separate tasks.
+The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage, write endpoints, rate limiting, monitoring and production deployment remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
