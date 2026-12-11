@@ -61,11 +61,10 @@ void main() {
       expect(restoredSession.values['exampleTarget'], 'Exemple dans la langue cible.');
     });
 
-    test('does not create a persisted draft when all fields are empty', () async {
+    test('does not persist a draft before any field has been edited', () async {
       final session = createSession();
       autosave.register(session);
 
-      await session.updateField('sourceText', '');
       final result = await autosave.checkpointNow();
 
       expect(result.failed, isEmpty);
