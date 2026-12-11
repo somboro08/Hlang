@@ -19,7 +19,7 @@ class ExploreScreen extends StatefulWidget {
   State<ExploreScreen> createState() => _ExploreScreenState();
 }
 
-class _ExploreScreenState extends State<ExploreScreen> {
+class _ExploreScreenState extends State<ExploreScreen> {\n  static const _availableFilters = [\n    'Tout',\n    'Agriculture',\n    'Nature',\n    'Vie quotidienne',\n    'Expressions',\n    'Savoirs',\n  ];
   late final TextEditingController _controller;
   late final CorpusRepository _repository;
   late Future<CorpusLoadResult> _itemsFuture;
@@ -32,7 +32,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     super.initState();
     final values = widget.draft.values;
     _selectedLanguageCode = values['languageCode'] as String? ?? 'bba';
-    _selectedFilter = values['categoryFilter'] as String? ?? 'Tout';
+    final savedFilter = values['categoryFilter'] as String? ?? 'Tout';\n    _selectedFilter = _availableFilters.contains(savedFilter) ? savedFilter : 'Tout';
     _controller = TextEditingController(text: values['searchQuery'] as String? ?? widget.initialQuery);
     _repository = CorpusRepository(api: CorpusApi());
     _languagesFuture = _repository.listLanguages();
