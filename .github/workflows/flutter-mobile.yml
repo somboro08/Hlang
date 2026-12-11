@@ -40,6 +40,7 @@ jobs:
         if: hashFiles('apps/mobile/android/gradlew') != ''
         run: flutter build apk --debug
       - name: Upload Android debug APK
+        if: hashFiles('apps/mobile/android/gradlew') != ''
         uses: actions/upload-artifact@v4
         with:
           name: hlang-android-debug
@@ -48,7 +49,6 @@ jobs:
           retention-days: 7
 
   build-ios:
-    if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
     runs-on: macos-latest
     defaults:
       run:
@@ -56,11 +56,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
+        if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         with:
           flutter-version: "3.32.8"
           channel: stable
           cache: true
       - name: Resolve dependencies
+        if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         run: flutter pub get
       - name: Build iOS without code signing
+        if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         run: flutter build ios --no-codesign
