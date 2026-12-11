@@ -7,8 +7,8 @@ import '../home/home_screen.dart';
 import '../learn/learn_screen.dart';
 
 class HlangShell extends StatefulWidget {
-  const HlangShell({required this.contributionDraft, required this.autosaveController, super.key});
-  final DraftSession contributionDraft;
+  const HlangShell({required this.contributionDraft, required this.exploreDraft, required this.autosaveController, super.key});
+  final DraftSession contributionDraft;\n  final DraftSession exploreDraft;
   final DraftAutosaveController autosaveController;
 
   @override
@@ -37,7 +37,7 @@ class _HlangShellState extends State<HlangShell> {
         onContribute: () => setState(() => _selectedIndex = 2),
       ),
       _exploreInitialized
-          ? ExploreScreen(initialQuery: _searchQuery)
+          ? ExploreScreen(initialQuery: _searchQuery, draft: widget.exploreDraft, autosaveController: widget.autosaveController)
           : const SizedBox.shrink(),
       ContributionScreen(draft: widget.contributionDraft, autosaveController: widget.autosaveController),
       const LearnScreen(),
