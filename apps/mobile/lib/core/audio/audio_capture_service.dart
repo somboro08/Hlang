@@ -202,8 +202,8 @@ class AudioCaptureService {
     _activePath = null;
     final path = returnedPath ?? expectedPath;
     if (p.normalize(path) != p.normalize(expectedPath)) {
-      final unexpected = File(path);
-      if (await unexpected.exists()) await unexpected.delete();
+      final expectedFile = File(expectedPath);
+      if (await expectedFile.exists()) await expectedFile.delete();
       throw const AudioCaptureException('recording_path_mismatch');
     }
 
@@ -275,7 +275,7 @@ class AudioCaptureService {
     final path = _activePath;
     _activePath = null;
     try {
-      await _recorder.cancel();
+      await _activeRecorder.cancel();
     } finally {
       if (path != null) {
         final file = File(path);
@@ -287,8 +287,11 @@ class AudioCaptureService {
   Future<void> dispose() async {
     final recorder = _recorder;
     if (recorder == null) return;
-    if (_activePath != null) await cancel();
-    await recorder.dispose();
-    _recorder = null;
+    try {
+      if (_activePath != null) await cancel();
+    } finally {
+      await recorder.dispose();
+      _recorder = null;
+    }
   }
 }
