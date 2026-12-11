@@ -168,7 +168,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       )
                     else if (snapshot.hasError)
                       _ApiState(
-                        icon: Iconsax.cloud_cross,
+                        icon: Iconsax.info_circle,
                         title: 'Corpus indisponible',
                         message:
                             'Impossible de charger les entrées depuis le serveur. Vérifie ta connexion puis réessaie.',
