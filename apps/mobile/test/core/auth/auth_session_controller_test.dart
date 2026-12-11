@@ -79,7 +79,6 @@ void main() {
         publishableKey: 'test-key',
         client: MockClient((_) async {
           fail('Auth network must not be called without credentials');
-          return http.Response('', 500);
         }),
       );
       final profileApi = AuthProfileApi(
@@ -87,7 +86,6 @@ void main() {
         baseUrl: 'https://api.example.test',
         client: MockClient((_) async {
           fail('Profile API must not be called without credentials');
-          return http.Response('', 500);
         }),
       );
       final controller = AuthSessionController(
