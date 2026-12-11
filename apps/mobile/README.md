@@ -7,7 +7,10 @@ Application Flutter de Hlang. Cette première tranche pose l'identité visuelle,
 ```bash
 cd apps/mobile
 flutter pub get
-flutter run --dart-define=HLANG_API_BASE_URL=http://10.0.2.2:8080
+flutter run \\
+  --dart-define=HLANG_API_BASE_URL=http://10.0.2.2:8080 \\
+  --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co \\
+  --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
 Flutter 3.32+ et Dart 3.3+ sont requis.
@@ -26,7 +29,9 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 - Formulaire de contribution avec sauvegarde de brouillon Continuum et checkpoint au passage en arrière-plan.
 - Portail d'apprentissage : alphabet, orthographe, grammaire, vocabulaire et clavier.
 - Cache local des listes et fiches déjà consultées ; l'exploration et les fiches précédemment synchronisées restent accessibles sans réseau.
+- Fondation d'authentification Supabase : inscription/connexion par e-mail et mot de passe, renouvellement du couple access/refresh token, déconnexion distante au mieux et déconnexion locale même hors ligne. Les jetons restent dans `flutter_secure_storage` (Keystore/Keychain), jamais dans Continuum.
+- Le client Supabase est limité à Auth : toutes les données applicatives passent par l'API Go.
 
 ## À venir
 
-Authentification, synchronisation hors ligne des nouvelles contributions, sélection dynamique de langue, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
+Écran et parcours UX de connexion/inscription, configuration du fournisseur e-mail, clé de signature JWT asymétrique, scaffolding Android/iOS, synchronisation hors ligne des nouvelles contributions, sélection dynamique de langue, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
