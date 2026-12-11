@@ -36,6 +36,12 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Set up Java for Android Gradle
+        if: hashFiles('apps/mobile/android/gradlew') != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Build Android debug APK
         if: hashFiles('apps/mobile/android/gradlew') != ''
         run: flutter build apk --debug
