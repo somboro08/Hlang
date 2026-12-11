@@ -36,6 +36,33 @@ void main() {
     repository.close();
   });
 
+  test('uses cached linguistic details when offline', () async {
+    SharedPreferences.setMockInitialValues({
+      'hlang.corpus.detail.v1.item-1': jsonEncode({
+        'id': 'item-1',
+        'language_code': 'fr',
+        'type': 'lexical_entry',
+        'text': 'eau',
+        'senses': [
+          {'id': 'sense-1', 'definition': 'Liquide transparent'}
+        ],
+        'translations': [],
+        'examples': [],
+      }),
+    });
+    final repository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((_) async => http.Response('', 503)),
+      ),
+    );
+
+    final detail = await repository.getItem('item-1');
+    expect(detail.item.text, 'eau');
+    expect(detail.senses.single.definition, 'Liquide transparent');
+    repository.close();
+  });
+
   test('uses the last successful corpus cache when API is unavailable', () async {
     SharedPreferences.setMockInitialValues({
       'hlang.corpus.cache.v1.fr': jsonEncode([
