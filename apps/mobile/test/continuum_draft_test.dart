@@ -87,4 +87,41 @@ void main() {
       expect(session.isDirty, isFalse);
     });
   });
+  group('Hlang Explore Continuum draft', () {
+    test('restores language, search and category after a fresh session', () async {
+      final store = InMemoryContinuumStore();
+      final repository = DraftRepository(store: store);
+      DraftSession createSession() => DraftSession(
+            repository: repository,
+            formId: 'hlang.explore.v1',
+            schema: DraftSchema(version: 1),
+            fields: {
+              'languageCode': DraftFieldDefinition(id: 'languageCode'),
+              'searchQuery': DraftFieldDefinition(id: 'searchQuery'),
+              'categoryFilter': DraftFieldDefinition(id: 'categoryFilter'),
+            },
+          );
+
+      final first = createSession();
+      final autosave = DraftAutosaveController(
+        debounce: Duration.zero,
+        minimumInterval: Duration.zero,
+      )..register(first);
+      await first.updateFields({
+        'languageCode': 'bba',
+        'searchQuery': 'eau',
+        'categoryFilter': 'Nature',
+      });
+      final checkpoint = await autosave.checkpointNow();
+      expect(checkpoint.failed, isEmpty);
+      await autosave.dispose(flushPending: false);
+
+      final restored = createSession();
+      await restored.restore();
+      expect(restored.values['languageCode'], 'bba');
+      expect(restored.values['searchQuery'], 'eau');
+      expect(restored.values['categoryFilter'], 'Nature');
+    });
+  });
+
 }
