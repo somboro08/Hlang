@@ -41,7 +41,11 @@ class CorpusRepository {
         limit: limit,
       );
       if (query.trim().isEmpty) {
-        await _saveCache(languageCode, items);
+        try {
+          await _saveCache(languageCode, items);
+        } on Object {
+          // A cache write failure must not hide a successful network response.
+        }
       }
       return CorpusLoadResult(items: items, isFromCache: false);
     } on CorpusApiException {
