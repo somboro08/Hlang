@@ -92,7 +92,9 @@ class SupabaseAuthApi {
         emailConfirmationRequired: false,
       );
     }
-    if (payload['user'] is! Map) {
+    // GoTrue returns the user object at the top level when email confirmation
+    // is required; some response variants wrap it under `user`.
+    if (payload['id'] is! String && payload['user'] is! Map) {
       throw const SupabaseAuthException('Réponse d’inscription incomplète.');
     }
     return const SignUpResult(
