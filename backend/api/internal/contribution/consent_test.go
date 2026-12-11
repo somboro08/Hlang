@@ -22,3 +22,23 @@ func TestValidConsent(t *testing.T) {
 		})
 	}
 }
+
+func TestValidReviewDecision(t *testing.T) {
+	tests := []struct {
+		name, decision, comment string
+		want bool
+	}{
+		{"approve", "approve", "", true},
+		{"reject with comment", "reject", "Pronunciation is unclear", true},
+		{"needs revision", "needs_revision", "Please correct the final segment", true},
+		{"unknown decision", "skip", "", false},
+		{"oversized comment", "approve", string(make([]byte, 1001)), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := validReviewDecision(tt.decision, tt.comment); got != tt.want {
+				t.Fatalf("validReviewDecision() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
