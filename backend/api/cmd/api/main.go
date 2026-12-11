@@ -12,8 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/somboro08/hlang/backend/api/internal/config"
-	"github.com/somboro08/hlang/backend/api/internal/httpapi"
+	"hlang/backend/api/internal/config"
+	"hlang/backend/api/internal/httpapi"
 )
 
 func main() {
