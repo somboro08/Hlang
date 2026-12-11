@@ -1,0 +1,56 @@
+name: Generate native mobile projects
+
+on:
+  push:
+    branches:
+      - feat/flutter-foundation
+    paths:
+      - ".github/workflows/flutter-native-scaffold.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hlang-native-scaffold-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/feat/flutter-foundation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+
+      - name: Generate Android and iOS projects
+        working-directory: apps/mobile
+        run: flutter create --platforms=android,ios --org=com.somboro --project-name=hlang .
+
+      - name: Verify application identifiers
+        working-directory: apps/mobile
+        run: |
+          grep -R --include='*.gradle' --include='*.gradle.kts' -E 'applicationId =? "com.somboro.hlang"|namespace =? "com.somboro.hlang"' android
+          grep -R --include='project.pbxproj' 'PRODUCT_BUNDLE_IDENTIFIER = com.somboro.hlang' ios
+
+      - name: Commit generated native projects
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/mobile/android apps/mobile/ios
+          if git diff --cached --quiet; then
+            echo "Native projects are already up to date."
+            exit 0
+          fi
+          git commit -m "chore(mobile): generate Android and iOS projects"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
