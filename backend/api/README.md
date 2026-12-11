@@ -1,18 +1,16 @@
 # Hlang API — Go
 
-The API is an independent Go service. Flutter communicates with it over versioned HTTP/JSON endpoints; the API owns authorization and business rules. PostgreSQL stores linguistic metadata and workflow state. Audio binaries belong in private object storage, never in PostgreSQL.
+The API is an independent Go service. Flutter communicates over versioned HTTP/JSON endpoints. The API owns authorization and business rules; PostgreSQL stores linguistic metadata and workflow state. Audio binaries belong in private object storage, never in PostgreSQL.
 
-## Current foundation
+## Implemented endpoints
 
-- Go HTTP server with bounded timeouts and graceful shutdown.
-- `GET /healthz`: process liveness; does not depend on PostgreSQL.
+- `GET /healthz`: process liveness; independent of PostgreSQL.
 - `GET /readyz`: readiness; returns 503 until PostgreSQL is configured and reachable.
-- `GET /v1/meta`: API identity/version endpoint.
+- `GET /v1/meta`: API identity/version and whether authentication is enabled.
 - `GET /v1/languages`: active languages from PostgreSQL.
-- `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries, optionally filtered by text, description or category. `language_code` is required; `limit` is between 1 and 100.
-- `GET /v1/items/{id}`: one public entry with its meanings, accepted translations and examples. Unaccepted translation proposals are never exposed by this public route.
-- Structured JSON request logs and baseline security headers.
-- Optional PostgreSQL connection via `DATABASE_URL`; startup fails if a supplied URL cannot connect.
+- `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries. `language_code` is required; `limit` is between 1 and 100.
+- `GET /v1/items/{id}`: public entry with meanings, accepted translations and examples.
+- `GET /v1/me`: authenticated Hlang profile. Available only when OIDC and PostgreSQL are configured. First successful authentication creates the internal account and profile transactionally.
 
 ## Configuration
 
@@ -21,39 +19,45 @@ The API is an independent Go service. Flutter communicates with it over versione
 | `PORT` | `8080` | HTTP listening port |
 | `APP_ENV` | `development` | Environment label |
 | `DATABASE_URL` | unset | PostgreSQL connection URL |
+| `OIDC_ISSUER` | unset | Exact HTTPS issuer URL from the identity provider |
+| `OIDC_AUDIENCE` | unset | Audience/client identifier expected by the API |
+
+OIDC variables must be configured together. If configured, the API discovers provider metadata at startup and fails closed if discovery fails. OIDC also requires `DATABASE_URL`. The verifier checks signature, issuer, audience and token validity using provider JWKS. The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key.
+
+The mobile app must use Authorization Code + PKCE with the system browser. Never embed a client secret in Flutter. Store tokens only in Android Keystore/iOS Keychain; never put them in Continuum drafts, logs or ordinary preferences.
 
 Run locally:
 
 ```sh
 cd backend/api
 go mod tidy
-go test ./...
+go test -race ./...
+go vet ./...
 go run ./cmd/api
 ```
 
-## Target module boundaries
+## Identity data model
 
-- `identity`: authentication principal, profiles and authorization policies.
-- `languages`: language workspaces, dialects, orthographies and categories.
-- `corpus`: items, senses, translations, examples, relations and variants.
-- `contributions`: contribution lifecycle, consent and provenance.
-- `review`: task assignment, anti-self-review and transactional quorum decisions.
-- `media`: signed upload/download workflows and object metadata.
-- `alignment`: audio segments and temporal validation.
-- `exports`: consent-filtered, reproducible corpus snapshots.
+Migration `004_user_identity_profiles.sql` adds:
 
-These are logical modules in one deployable service initially, not separate microservices.
+- `user_accounts`: internal Hlang account and status.
+- `user_identities`: unique external `issuer + subject` mapping.
+- `user_profiles`: public profile fields, separate from authentication.
 
-## Persistence and security decisions
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. No remote database has been migrated by this implementation.
 
-- PostgreSQL is the source of truth. The SQL migrations in `../database/migrations` remain the schema contract.
-- Use parameterized SQL and explicit transactions for multi-step workflows.
-- Derive reviewer/contributor identity from verified authentication context, never request payload fields.
-- Enforce no-self-review and unique votes in both service logic and database constraints.
-- Never expose object-storage keys as public URLs. Issue short-lived signed URLs after authorization.
-- Consent must be checked for each purpose at the time an export is generated; withdrawal must affect future exports.
-- Apply migrations explicitly through a reviewed deployment process. The API does not auto-run migrations at startup.
+## Security invariants
 
-## Not implemented yet
+- The client cannot choose its internal user UUID, issuer, subject or role.
+- Only verified bearer tokens can reach `/v1/me`.
+- Missing, malformed, expired, wrong-issuer and wrong-audience tokens are rejected.
+- Suspended/deleted accounts cannot load a profile.
+- Email is optional and never used as the stable identity key.
+- Authorization headers and tokens are not written to request logs.
+- Public corpus read routes remain available without authentication.
 
-Authentication/JWT verification, write endpoints, migration runner, RLS/policies, object-storage integration, upload validation, background jobs, rate limits and production observability. The initial language catalog migration `003_initial_language_catalog.sql` must be applied after migrations 001 and 002. The current service is a runnable foundation, not a production-ready API.
+## Remaining before production
+
+The OIDC provider and its mobile redirect configuration must be selected and configured. Flutter's native Android/iOS project scaffolding and Authorization Code + PKCE browser flow must then be wired to the provider. Profile editing, rate limiting, refresh-token rotation/revocation, account deletion, RLS/policies, object storage, write endpoints, monitoring and production migration execution remain separate tasks.
+
+The current service is a tested foundation, not a complete production deployment.
