@@ -73,6 +73,12 @@ class AuthSessionController extends ChangeNotifier {
         _status = AuthSessionStatus.signedIn;
         _message = error.message;
       }
+    } on Exception {
+      // A storage, transport or decoding failure must not crash app startup.
+      // Preserve the local session and allow the user to retry profile loading.
+      _status = AuthSessionStatus.signedIn;
+      _profile = null;
+      _message = 'Le profil est momentanément indisponible. Réessaie plus tard.';
     } finally {
       _busy = false;
       _notifyListeners();
@@ -119,7 +125,15 @@ class AuthSessionController extends ChangeNotifier {
     try {
       await _authApi.signOut();
     } finally {
-      _setSignedOut();
+      // Enforce local credential removal at the session boundary as well as
+      // in the Auth client. This also covers failures while reading tokens.
+      String? cleanupMessage;
+      try {
+        await _tokenStore.clear();
+      } on Exception {
+        cleanupMessage = 'La session locale n’a pas pu être supprimée du stockage sécurisé.';
+      }
+      _setSignedOut(message: cleanupMessage);
       _busy = false;
       _notifyListeners();
     }
