@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+
+import '../../core/api/corpus_api.dart';
+import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 import 'word_detail_screen.dart';
 
@@ -13,154 +16,389 @@ class ExploreScreen extends StatefulWidget {
 
 class _ExploreScreenState extends State<ExploreScreen> {
   late final TextEditingController _controller;
+  late final CorpusApi _api;
+  late Future<List<CorpusItem>> _itemsFuture;
   String _selectedFilter = 'Tout';
-
-  static const _words = [
-    _LexicalPreview('Récolte', 'Agriculture', 'Fiche à enrichir'),
-    _LexicalPreview('Arbre', 'Nature', 'Plusieurs sens possibles'),
-    _LexicalPreview('Marché', 'Vie quotidienne', 'Fiche à enrichir'),
-    _LexicalPreview('Courage', 'Expressions', 'Contexte recherché'),
-    _LexicalPreview('Eau', 'Nature', 'Fiche à enrichir'),
-    _LexicalPreview('Transmission', 'Savoirs', 'Concept à documenter'),
-  ];
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
+    _api = CorpusApi();
+    _itemsFuture = _loadItems();
+  }
+
+  Future<List<CorpusItem>> _loadItems() {
+    return _api.listItems(
+      languageCode: LanguageWorkspace.initial.source.code,
+      limit: 100,
+    );
+  }
+
+  void _retry() {
+    setState(() => _itemsFuture = _loadItems());
   }
 
   @override
   void didUpdateWidget(covariant ExploreScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialQuery != widget.initialQuery) _controller.text = widget.initialQuery;
+    if (oldWidget.initialQuery != widget.initialQuery) {
+      _controller.text = widget.initialQuery;
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _api.close();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final query = _controller.text.trim().toLowerCase();
-    final filtered = _words.where((item) {
-      final matchesQuery = query.isEmpty || item.word.toLowerCase().contains(query) || item.category.toLowerCase().contains(query);
-      final matchesFilter = _selectedFilter == 'Tout' || item.category == _selectedFilter;
-      return matchesQuery && matchesFilter;
-    }).toList();
 
-    return SafeArea(child: CustomScrollView(slivers: [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
-        sliver: SliverList.list(children: [
-          const Text('Explorer', style: TextStyle(fontSize: 31, fontWeight: FontWeight.w800, letterSpacing: -0.8, color: HlangColors.ink)),
-          const SizedBox(height: 6),
-          const Text('Cherche un mot ou laisse-toi guider.', style: TextStyle(fontSize: 14, color: HlangColors.secondaryInk)),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _controller,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: 'Rechercher un mot, un sens…',
-              prefixIcon: const Icon(Iconsax.search_normal_1, color: HlangColors.blue),
-              suffixIcon: IconButton(onPressed: () { _controller.clear(); setState(() {}); }, icon: const Icon(Iconsax.close_circle, color: HlangColors.muted)),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Wrap(spacing: 8, children: [
-            for (final filter in ['Tout', 'Agriculture', 'Nature', 'Vie quotidienne', 'Expressions', 'Savoirs'])
-              ChoiceChip(
-                label: Text(filter),
-                selected: _selectedFilter == filter,
-                onSelected: (_) => setState(() => _selectedFilter = filter),
-                selectedColor: HlangColors.blueSoft,
-                backgroundColor: const Color(0xFFF6F8FC),
-                side: BorderSide(color: _selectedFilter == filter ? HlangColors.blue.withValues(alpha: 0.2) : HlangColors.line),
-                labelStyle: TextStyle(color: _selectedFilter == filter ? HlangColors.blue : HlangColors.secondaryInk, fontWeight: FontWeight.w700, fontSize: 12),
+    return SafeArea(
+      child: FutureBuilder<List<CorpusItem>>(
+        future: _itemsFuture,
+        builder: (context, snapshot) {
+          final allItems = snapshot.data ?? const <CorpusItem>[];
+          final filtered = allItems.where((item) {
+            final category = item.categoryLabel ?? 'Sans catégorie';
+            final matchesQuery = query.isEmpty ||
+                item.text.toLowerCase().contains(query) ||
+                category.toLowerCase().contains(query) ||
+                (item.description ?? '').toLowerCase().contains(query);
+            final matchesFilter = _selectedFilter == 'Tout' ||
+                category == _selectedFilter;
+            return matchesQuery && matchesFilter;
+          }).toList();
+
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 28),
+                sliver: SliverList.list(
+                  children: [
+                    const Text(
+                      'Explorer',
+                      style: TextStyle(
+                        fontSize: 31,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                        color: HlangColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Cherche un mot ou laisse-toi guider.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: HlangColors.secondaryInk,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _controller,
+                      onChanged: (_) => setState(() {}),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: 'Rechercher un mot, un sens…',
+                        prefixIcon: const Icon(
+                          Iconsax.search_normal_1,
+                          color: HlangColors.blue,
+                        ),
+                        suffixIcon: IconButton(
+                          onPressed: () {
+                            _controller.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(
+                            Iconsax.close_circle,
+                            color: HlangColors.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    if (snapshot.hasData)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final filter in [
+                            'Tout',
+                            'Agriculture',
+                            'Nature',
+                            'Vie quotidienne',
+                            'Expressions',
+                            'Savoirs',
+                          ])
+                            ChoiceChip(
+                              label: Text(filter),
+                              selected: _selectedFilter == filter,
+                              onSelected: (_) =>
+                                  setState(() => _selectedFilter = filter),
+                              selectedColor: HlangColors.blueSoft,
+                              backgroundColor: const Color(0xFFF6F8FC),
+                              side: BorderSide(
+                                color: _selectedFilter == filter
+                                    ? HlangColors.blue.withValues(alpha: 0.2)
+                                    : HlangColors.line,
+                              ),
+                              labelStyle: TextStyle(
+                                color: _selectedFilter == filter
+                                    ? HlangColors.blue
+                                    : HlangColors.secondaryInk,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 22),
+                    if (snapshot.connectionState == ConnectionState.waiting)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 56),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: HlangColors.blue,
+                          ),
+                        ),
+                      )
+                    else if (snapshot.hasError)
+                      _ApiState(
+                        icon: Iconsax.cloud_cross,
+                        title: 'Corpus indisponible',
+                        message:
+                            'Impossible de charger les entrées depuis le serveur. Vérifie ta connexion puis réessaie.',
+                        actionLabel: 'Réessayer',
+                        onAction: _retry,
+                      )
+                    else ...[
+                      Row(
+                        children: [
+                          Text(
+                            '${filtered.length} entrées',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: HlangColors.secondaryInk,
+                            ),
+                          ),
+                          const Spacer(),
+                          const Icon(
+                            Iconsax.sort,
+                            size: 16,
+                            color: HlangColors.muted,
+                          ),
+                          const SizedBox(width: 5),
+                          const Text(
+                            'Récentes',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: HlangColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (filtered.isEmpty)
+                        _ApiState(
+                          icon: Iconsax.search_status,
+                          title: 'Aucune entrée pour le moment',
+                          message:
+                              'Le corpus ne contient pas encore d’entrée publique dans cette langue. Les contributions validées apparaîtront ici.',
+                        )
+                      else
+                        for (final item in filtered)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _WordRow(
+                              item: item,
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      WordDetailScreen(word: item.text),
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: HlangColors.blueTint,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Iconsax.info_circle,
+                            color: HlangColors.blue,
+                            size: 21,
+                          ),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Les entrées affichées proviennent du corpus public Hlang. Les propositions non validées ne sont pas présentées comme des traductions établies.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.45,
+                                color: HlangColors.secondaryInk,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-          ]),
-          const SizedBox(height: 22),
-          Row(children: [
-            Text('${filtered.length} entrées', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: HlangColors.secondaryInk)),
-            const Spacer(),
-            const Icon(Iconsax.sort, size: 16, color: HlangColors.muted),
-            const SizedBox(width: 5),
-            const Text('Récentes', style: TextStyle(fontSize: 12, color: HlangColors.muted)),
-          ]),
-          const SizedBox(height: 10),
-          if (filtered.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(color: const Color(0xFFF7F9FC), borderRadius: BorderRadius.circular(18)),
-              child: const Column(children: [
-                Icon(Iconsax.search_status, color: HlangColors.muted, size: 30),
-                SizedBox(height: 10),
-                Text('Aucun résultat pour le moment', style: TextStyle(fontWeight: FontWeight.w700, color: HlangColors.ink)),
-                SizedBox(height: 5),
-                Text('Essaie un autre mot ou une autre catégorie.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: HlangColors.secondaryInk)),
-              ]),
-            )
-          else
-            for (final item in filtered)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _WordRow(item: item, onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WordDetailScreen(word: item.word)))),
-              ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: HlangColors.blueTint, borderRadius: BorderRadius.circular(20)),
-            child: const Row(children: [
-              Icon(Iconsax.info_circle, color: HlangColors.blue, size: 21),
-              SizedBox(width: 12),
-              Expanded(child: Text('Les entrées affichées ici sont des exemples d’interface. Les traductions seront alimentées par le corpus validé.', style: TextStyle(fontSize: 12, height: 1.45, color: HlangColors.secondaryInk))),
-            ]),
-          ),
-        ]),
+            ],
+          );
+        },
       ),
-    ]));
+    );
   }
 }
 
-class _LexicalPreview {
-  const _LexicalPreview(this.word, this.category, this.status);
-  final String word;
-  final String category;
-  final String status;
+class _ApiState extends StatelessWidget {
+  const _ApiState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF7F9FC),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: HlangColors.muted, size: 30),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: HlangColors.ink,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: HlangColors.secondaryInk,
+              ),
+            ),
+            if (onAction != null) ...[
+              const SizedBox(height: 14),
+              OutlinedButton(
+                onPressed: onAction,
+                child: Text(actionLabel ?? 'Réessayer'),
+              ),
+            ],
+          ],
+        ),
+      );
 }
 
 class _WordRow extends StatelessWidget {
   const _WordRow({required this.item, required this.onTap});
-  final _LexicalPreview item;
+
+  final CorpusItem item;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(18),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: HlangColors.line)),
-        child: Row(children: [
-          Container(width: 42, height: 42, decoration: BoxDecoration(color: HlangColors.blueTint, borderRadius: BorderRadius.circular(14)), child: const Icon(Iconsax.translate, color: HlangColors.blue, size: 20)),
-          const SizedBox(width: 13),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(item.word, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: HlangColors.ink)),
-            const SizedBox(height: 3),
-            Text(item.category, style: const TextStyle(fontSize: 12, color: HlangColors.secondaryInk)),
-          ])),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            const Icon(Iconsax.arrow_right_3, color: HlangColors.muted, size: 17),
-            const SizedBox(height: 5),
-            Text(item.status, style: const TextStyle(fontSize: 9, color: HlangColors.muted)),
-          ]),
-        ]),
-      ),
-    ),
-  );
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: HlangColors.line),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: HlangColors.blueTint,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Iconsax.translate,
+                    color: HlangColors.blue,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.text,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: HlangColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.categoryLabel ?? 'Sans catégorie',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: HlangColors.secondaryInk,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Icon(
+                      Iconsax.arrow_right_3,
+                      color: HlangColors.muted,
+                      size: 17,
+                    ),
+                    SizedBox(height: 5),
+                    Text(
+                      'Corpus',
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: HlangColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 }
