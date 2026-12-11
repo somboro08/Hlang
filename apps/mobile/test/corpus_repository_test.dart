@@ -10,6 +10,31 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('caches and restores the language catalogue when offline', () async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((request) async => http.Response(jsonEncode([
+          {'code': 'fr', 'name': 'Français', 'is_active': true},
+          {'code': 'bba', 'name': 'Bariba', 'is_active': true},
+        ]), 200)),
+      ),
+    );
+    expect(await repository.listLanguages(), hasLength(2));
+    repository.close();
+
+    final offlineRepository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((_) async => http.Response('', 503)),
+      ),
+    );
+    final offline = await offlineRepository.listLanguages();
+    expect(offline.map((language) => language.code), ['fr', 'bba']);
+    offlineRepository.close();
+  });
+
   test('saves a successful corpus response locally', () async {
     SharedPreferences.setMockInitialValues({});
     final repository = CorpusRepository(
