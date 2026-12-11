@@ -62,6 +62,15 @@ class CorpusSense {
   final String? dialectId;
   final int sortOrder;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'definition': definition,
+        if (partOfSpeech != null) 'part_of_speech': partOfSpeech,
+        if (usageNote != null) 'usage_note': usageNote,
+        if (dialectId != null) 'dialect_id': dialectId,
+        'sort_order': sortOrder,
+      };
+
   factory CorpusSense.fromJson(Map<String, dynamic> json) => CorpusSense(
         id: json['id'] as String,
         definition: json['definition'] as String,
@@ -88,6 +97,15 @@ class CorpusTranslation {
   final String status;
   final String? dialectId;
   final String? orthographyId;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'language_code': languageCode,
+        'text': text,
+        'status': status,
+        if (dialectId != null) 'dialect_id': dialectId,
+        if (orthographyId != null) 'orthography_id': orthographyId,
+      };
 
   factory CorpusTranslation.fromJson(Map<String, dynamic> json) =>
       CorpusTranslation(
@@ -117,6 +135,15 @@ class CorpusExample {
   final String? targetText;
   final String? context;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (sourceLanguageCode != null) 'source_language_code': sourceLanguageCode,
+        if (sourceText != null) 'source_text': sourceText,
+        if (targetLanguageCode != null) 'target_language_code': targetLanguageCode,
+        if (targetText != null) 'target_text': targetText,
+        if (context != null) 'context': context,
+      };
+
   factory CorpusExample.fromJson(Map<String, dynamic> json) => CorpusExample(
         id: json['id'] as String,
         sourceLanguageCode: json['source_language_code'] as String?,
@@ -139,6 +166,13 @@ class CorpusItemDetail {
   final List<CorpusSense> senses;
   final List<CorpusTranslation> translations;
   final List<CorpusExample> examples;
+
+  Map<String, dynamic> toJson() => {
+        ...item.toJson(),
+        'senses': senses.map((sense) => sense.toJson()).toList(),
+        'translations': translations.map((translation) => translation.toJson()).toList(),
+        'examples': examples.map((example) => example.toJson()).toList(),
+      };
 
   factory CorpusItemDetail.fromJson(Map<String, dynamic> json) =>
       CorpusItemDetail(
