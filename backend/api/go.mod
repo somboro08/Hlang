@@ -1,4 +1,4 @@
-module github.com/somboro08/hlang/backend/api
+module hlang/backend/api
 
 go 1.23
 
