@@ -54,7 +54,7 @@ Future<void> main() async {
   }
 
   final tokenStore = AuthTokenStore(
-    secureStore: const FlutterSecureValueStore(),
+    secureStore: FlutterSecureValueStore(),
   );
   final authApi = SupabaseAuthApi(tokenStore: tokenStore);
   final profileApi = AuthProfileApi(
