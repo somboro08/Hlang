@@ -22,11 +22,11 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 
 - Interface mobile française, avec un espace initial configuré Français → Bariba.
 - Accueil de découverte et exploration alimentée par `GET /v1/items` de l'API Go. L'API est configurable avec `HLANG_API_BASE_URL`; `10.0.2.2` correspond à l'émulateur Android. Sur un appareil physique, utiliser l'adresse LAN du serveur ou l'URL HTTPS déployée.
-- Fiche lexicale de démonstration sans inventer de traduction Bariba.
+- Fiches lexicales alimentées par l'API : sens, traductions acceptées et exemples, sans présenter les propositions non validées comme des faits.
 - Formulaire de contribution avec sauvegarde de brouillon Continuum et checkpoint au passage en arrière-plan.
 - Portail d'apprentissage : alphabet, orthographe, grammaire, vocabulaire et clavier.
-- Données de démonstration isolées derrière des écrans de présentation ; aucune API distante n'est simulée comme si elle existait.
+- Cache local des listes et fiches déjà consultées ; l'exploration et les fiches précédemment synchronisées restent accessibles sans réseau.
 
 ## À venir
 
-Authentification, cache local du corpus et synchronisation hors ligne, fiches détaillées, modèle relationnel linguistique complet, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
+Authentification, synchronisation hors ligne des nouvelles contributions, sélection dynamique de langue, enregistrement audio, validation communautaire, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
