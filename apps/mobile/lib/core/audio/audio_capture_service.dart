@@ -92,18 +92,35 @@ class WavFileInspector {
     }
 
     final data = ByteData.sublistView(header);
+    final riffSize = data.getUint32(4, Endian.little);
+    final formatChunkSize = data.getUint32(16, Endian.little);
+    final byteRate = data.getUint32(28, Endian.little);
+    final blockAlign = data.getUint16(32, Endian.little);
+    final dataSize = data.getUint32(40, Endian.little);
+
+    // The recorder is configured to emit the canonical 44-byte PCM WAV
+    // layout. Reject inconsistent lengths rather than trusting forged headers.
+    if (riffSize != stat.size - 8 ||
+        formatChunkSize != 16 ||
+        dataSize == 0 ||
+        dataSize != stat.size - 44) {
+      throw const AudioCaptureException('invalid_wav_header');
+    }
+
     final format = data.getUint16(20, Endian.little);
     final channels = data.getUint16(22, Endian.little);
     final sampleRate = data.getUint32(24, Endian.little);
     final bitsPerSample = data.getUint16(34, Endian.little);
-    final dataSize = data.getUint32(40, Endian.little);
+    final expectedBlockAlign = expectedChannels * (expectedBitsPerSample ~/ 8);
+    final expectedByteRate = expectedSampleRateHz * expectedBlockAlign;
 
     if (format != 1 ||
         channels != expectedChannels ||
         sampleRate != expectedSampleRateHz ||
         bitsPerSample != expectedBitsPerSample ||
-        dataSize == 0 ||
-        dataSize > stat.size - 44) {
+        blockAlign != expectedBlockAlign ||
+        byteRate != expectedByteRate ||
+        dataSize % expectedBlockAlign != 0) {
       throw const AudioCaptureException('unsupported_audio_format');
     }
 
