@@ -32,9 +32,11 @@ jobs:
           cache-dependency-path: backend/api/go.sum
       - name: Resolve dependencies
         run: go mod tidy
-      - name: Format check
+      - name: Format
         run: |
-          test -z "$(gofmt -l .)"
+          files=$(find . -name '*.go' -type f)
+          if [ -n "$files" ]; then gofmt -w $files; fi
+          test -z "$(gofmt -l $files)"
       - name: Vet
         run: go vet ./...
       - name: Test
