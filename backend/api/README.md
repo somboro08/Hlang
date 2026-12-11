@@ -61,7 +61,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. No remote database has been migrated by this implementation.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
@@ -72,10 +72,12 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 - Email is optional and never used as the stable identity key.
 - User-editable `user_metadata` is used only as a display-name fallback, never for authorization.
 - Authorization headers and tokens are not written to request logs.
-- Public corpus read routes remain available without authentication.
+- Public corpus read routes remain available without authentication through the Go API.
+- Flutter must never access application tables through the Supabase Data API. All application-data access goes through the Go API.
+- RLS is enabled on every current `public` table. No `anon` or `authenticated` policies are created; the Go API uses a trusted server-side PostgreSQL connection. The `postgres` role was verified as `BYPASSRLS`; `anon` and `authenticated` do not bypass RLS.
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project must be identified and configured, then the database migrations must be applied to the intended environment. Flutter's native Android/iOS project scaffolding and Supabase Authorization Code + PKCE browser flow must then be wired to the provider. Profile editing, refresh-token lifecycle, account deletion, RLS/policies for any direct client database access, object storage, write endpoints, rate limiting, monitoring and production migration execution remain separate tasks.
+The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding and Supabase Authorization Code + PKCE browser flow must still be wired to the provider. Profile editing, refresh-token lifecycle, account deletion, private object storage, write endpoints, rate limiting, monitoring and production deployment remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
