@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 
 import 'app/hlang_app.dart';
+import 'core/auth/auth_session_controller.dart';
+import 'core/auth/auth_token_store.dart';
+import 'core/auth/profile_api.dart';
+import 'core/auth/supabase_auth_api.dart';
 import 'core/persistence/shared_preferences_store.dart';
 
 DraftSession _createContributionDraft(DraftRepository repository) => DraftSession(
@@ -39,19 +45,36 @@ Future<void> main() async {
     ..register(contributionDraft)
     ..register(exploreDraft);
 
-  // Each feature restores independently: a damaged Explore snapshot must not
-  // discard a valid contribution draft (or prevent the app from opening).
   for (final draft in [contributionDraft, exploreDraft]) {
     try {
       await draft.restore();
     } catch (_) {
-      // Continuum keeps incompatible/corrupt snapshots isolated to that form.
+      // A damaged snapshot must not prevent the app from opening.
     }
   }
+
+  final tokenStore = AuthTokenStore(
+    secureStore: const FlutterSecureValueStore(),
+  );
+  final authApi = SupabaseAuthApi(tokenStore: tokenStore);
+  final profileApi = AuthProfileApi(
+    tokenStore: tokenStore,
+    authApi: authApi,
+  );
+  final authSession = AuthSessionController(
+    authApi: authApi,
+    profileApi: profileApi,
+    tokenStore: tokenStore,
+  );
+
+  // Session restoration is isolated from app startup; an offline Go API must
+  // never prevent users from opening the public corpus.
+  unawaited(authSession.restore());
 
   runApp(HlangApp(
     contributionDraft: contributionDraft,
     exploreDraft: exploreDraft,
     autosaveController: autosave,
+    authSession: authSession,
   ));
 }
