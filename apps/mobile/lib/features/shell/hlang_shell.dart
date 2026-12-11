@@ -8,7 +8,8 @@ import '../learn/learn_screen.dart';
 
 class HlangShell extends StatefulWidget {
   const HlangShell({required this.contributionDraft, required this.exploreDraft, required this.autosaveController, super.key});
-  final DraftSession contributionDraft;\n  final DraftSession exploreDraft;
+  final DraftSession contributionDraft;
+  final DraftSession exploreDraft;
   final DraftAutosaveController autosaveController;
 
   @override
