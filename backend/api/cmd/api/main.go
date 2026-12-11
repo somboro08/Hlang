@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hlang/backend/api/internal/auth"
 	"hlang/backend/api/internal/config"
 	"hlang/backend/api/internal/httpapi"
 )
@@ -19,54 +20,35 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg, err := config.Load()
-	if err != nil {
-		logger.Error("invalid configuration", "error", err)
-		os.Exit(1)
-	}
+	if err != nil { logger.Error("invalid configuration", "error", err); os.Exit(1) }
 
 	var pool *pgxpool.Pool
 	if cfg.DatabaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		pool, err = pgxpool.New(ctx, cfg.DatabaseURL)
-		if err == nil {
-			err = pool.Ping(ctx)
-		}
+		if err == nil { err = pool.Ping(ctx) }
 		cancel()
-		if err != nil {
-			logger.Error("database connection failed", "error", err)
-			os.Exit(1)
-		}
+		if err != nil { logger.Error("database connection failed", "error", err); os.Exit(1) }
 		defer pool.Close()
 	}
-
-	handler := httpapi.NewRouter(httpapi.Dependencies{
-		Logger: logger,
-		DB:     pool,
-	})
-	server := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+	var verifier auth.TokenVerifier
+	if cfg.OIDCIssuer != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		verifier, err = auth.NewOIDCVerifier(ctx, cfg.OIDCIssuer, cfg.OIDCAudience)
+		cancel()
+		if err != nil { logger.Error("OIDC provider initialization failed", "error", err); os.Exit(1) }
+		if pool == nil { logger.Error("OIDC requires DATABASE_URL"); os.Exit(1) }
 	}
-
+	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier})
+	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:15*time.Second, WriteTimeout:30*time.Second, IdleTimeout:60*time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-
 	go func() {
 		logger.Info("Hlang API listening", "port", cfg.Port, "environment", cfg.Environment)
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("HTTP server failed", "error", err)
-			stop()
-		}
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) { logger.Error("HTTP server failed", "error", err); stop() }
 	}()
-
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "error", err)
-	}
+	if err := server.Shutdown(shutdownCtx); err != nil { logger.Error("graceful shutdown failed", "error", err) }
 }

@@ -8,10 +8,12 @@ on:
       - feat/flutter-foundation
     paths:
       - "backend/api/**"
+      - "backend/database/migrations/**"
       - ".github/workflows/go-api.yml"
   pull_request:
     paths:
       - "backend/api/**"
+      - "backend/database/migrations/**"
       - ".github/workflows/go-api.yml"
 
 permissions:
