@@ -35,6 +35,55 @@ void main() {
     client.close();
   });
 
+  test('parses linguistic senses, accepted translations and examples', () async {
+    final client = CorpusApi(
+      baseUrl: 'https://api.hlang.test',
+      client: MockClient((request) async {
+        expect(request.url.path, '/v1/items/item-1');
+        return http.Response(
+          jsonEncode({
+            'id': 'item-1',
+            'language_code': 'fr',
+            'type': 'lexical_entry',
+            'text': 'eau',
+            'senses': [
+              {
+                'id': 'sense-1',
+                'definition': 'Liquide transparent',
+                'part_of_speech': 'nom',
+                'sort_order': 0,
+              }
+            ],
+            'translations': [
+              {
+                'id': 'translation-1',
+                'language_code': 'bba',
+                'text': 'forme validée',
+                'status': 'accepted',
+              }
+            ],
+            'examples': [
+              {
+                'id': 'example-1',
+                'source_language_code': 'fr',
+                'source_text': 'Je bois de l’eau.',
+                'context': 'Usage quotidien',
+              }
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+
+    final detail = await client.getItem('item-1');
+    expect(detail.item.text, 'eau');
+    expect(detail.senses.single.definition, 'Liquide transparent');
+    expect(detail.translations.single.languageCode, 'bba');
+    expect(detail.examples.single.sourceText, 'Je bois de l’eau.');
+    client.close();
+  });
+
   test('surfaces non-success HTTP responses', () async {
     final client = CorpusApi(
       baseUrl: 'https://api.hlang.test',
