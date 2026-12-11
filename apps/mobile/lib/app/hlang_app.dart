@@ -5,8 +5,8 @@ import '../core/theme/hlang_theme.dart';
 import '../features/shell/hlang_shell.dart';
 
 class HlangApp extends StatefulWidget {
-  const HlangApp({required this.contributionDraft, required this.autosaveController, super.key});
-  final DraftSession contributionDraft;
+  const HlangApp({required this.contributionDraft, required this.exploreDraft, required this.autosaveController, super.key});
+  final DraftSession contributionDraft;\n  final DraftSession exploreDraft;
   final DraftAutosaveController autosaveController;
 
   @override
@@ -46,6 +46,6 @@ class _HlangAppState extends State<HlangApp> with WidgetsBindingObserver {
     title: 'Hlang',
     debugShowCheckedModeBanner: false,
     theme: HlangTheme.light,
-    home: HlangShell(contributionDraft: widget.contributionDraft, autosaveController: widget.autosaveController),
+    home: HlangShell(contributionDraft: widget.contributionDraft, exploreDraft: widget.exploreDraft, autosaveController: widget.autosaveController),
   );
 }
