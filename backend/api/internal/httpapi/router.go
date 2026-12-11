@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"hlang/backend/api/internal/auth"
 	"hlang/backend/api/internal/corpus"
+	"hlang/backend/api/internal/contribution"
 	"hlang/backend/api/internal/profile"
 )
 
@@ -28,6 +30,7 @@ type Router struct {
 	db *pgxpool.Pool
 	corpus *corpus.Repository
 	profiles *profile.Repository
+	consents *contribution.Repository
 	verifier auth.TokenVerifier
 }
 
@@ -38,6 +41,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
 		r.profiles = profile.NewRepository(deps.DB)
+		r.consents = contribution.NewRepository(deps.DB)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", r.health)
@@ -48,6 +52,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
+		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
+		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -75,6 +81,75 @@ func (r *Router) me(w http.ResponseWriter, req *http.Request) {
 	if err != nil { r.logger.Error("resolve authenticated profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_profile"}); return }
 	writeJSON(w, http.StatusOK, result)
 }
+type consentRequest struct {
+	Status string `json:"status"`
+	ConsentTextVersion string `json:"consent_text_version"`
+}
+
+func (r *Router) authenticatedProfile(req *http.Request) (profile.Profile, error) {
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { return profile.Profile{}, errors.New("authentication_required") }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	return r.profiles.ResolveOrCreate(ctx, identity)
+}
+
+func (r *Router) listMyConsents(w http.ResponseWriter, req *http.Request) {
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve profile for consent list failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_consents"}); return }
+	items, err := r.consents.ListConsents(ctx, profileResult.ID)
+	if err != nil { r.logger.Error("list speaker consents failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_consents"}); return }
+	writeJSON(w, http.StatusOK, map[string]any{"consents":items})
+}
+
+func (r *Router) updateMyConsent(w http.ResponseWriter, req *http.Request) {
+	purpose := strings.TrimSpace(req.PathValue("purpose"))
+	if _, ok := map[string]bool{
+		"community_playback":true, "research":true,
+		"model_training":true, "public_distribution":true,
+	}[purpose]; !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_purpose"})
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 4096)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body consentRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"})
+		return
+	} else if err == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"})
+		return
+	}
+	if (body.Status != "granted" && body.Status != "withdrawn") ||
+		strings.TrimSpace(body.ConsentTextVersion) == "" || len(body.ConsentTextVersion) > 64 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve profile for consent update failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_update_consent"}); return }
+	result, err := r.consents.SetConsent(ctx, profileResult.ID, purpose, body.Status, body.ConsentTextVersion)
+	if errors.Is(err, contribution.ErrInvalidConsent) { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"}); return }
+	if err != nil { r.logger.Error("update speaker consent failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_update_consent"}); return }
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (r *Router) listLanguages(w http.ResponseWriter, req *http.Request) {
 	if r.corpus == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"}); return }
 	ctx, cancel := context.WithTimeout(req.Context(), 4*time.Second); defer cancel()
