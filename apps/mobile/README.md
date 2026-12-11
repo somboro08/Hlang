@@ -10,7 +10,7 @@ flutter pub get
 flutter run --dart-define=HLANG_API_BASE_URL=http://10.0.2.2:8080 --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-Flutter 3.32+ et Dart 3.3+ sont requis.
+Flutter 3.32+ et Dart 3.5+ sont requis (le module d'enregistrement audio utilise `record`).
 
 ## Continuum Flutter
 
