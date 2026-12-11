@@ -43,6 +43,18 @@ jobs:
           grep -R --include='*.gradle' --include='*.gradle.kts' -E 'applicationId =? "com.somboro.hlang"|namespace =? "com.somboro.hlang"' android
           grep -R --include='project.pbxproj' 'PRODUCT_BUNDLE_IDENTIFIER = com.somboro.hlang' ios
 
+      - name: Build Android debug APK
+        working-directory: apps/mobile
+        run: flutter build apk --debug
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hlang-android-debug
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Commit generated native projects
         run: |
           git config user.name "github-actions[bot]"
@@ -56,3 +68,27 @@ jobs:
           git fetch origin "${GITHUB_REF_NAME}"
           git rebase "origin/${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  build-ios:
+    needs: generate
+    runs-on: macos-latest
+    steps:
+      - name: Checkout generated project
+        uses: actions/checkout@v4
+        with:
+          ref: feat/flutter-foundation
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Build iOS without code signing
+        working-directory: apps/mobile
+        run: flutter build ios --no-codesign
