@@ -173,6 +173,11 @@ class AudioCaptureService {
       );
       _activePath = path;
     } catch (_) {
+      try {
+        await _activeRecorder.cancel();
+      } catch (_) {
+        // The recorder may not have started; remove any partial output below.
+      }
       final partial = File(path);
       if (await partial.exists()) await partial.delete();
       rethrow;
