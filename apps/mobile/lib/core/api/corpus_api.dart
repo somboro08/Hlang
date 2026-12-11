@@ -23,6 +23,16 @@ class CorpusItem {
   final String? categoryId;
   final String? categoryLabel;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'language_code': languageCode,
+        'type': type,
+        'text': text,
+        if (description != null) 'description': description,
+        if (categoryId != null) 'category_id': categoryId,
+        if (categoryLabel != null) 'category_label': categoryLabel,
+      };
+
   factory CorpusItem.fromJson(Map<String, dynamic> json) => CorpusItem(
         id: json['id'] as String,
         languageCode: json['language_code'] as String,
