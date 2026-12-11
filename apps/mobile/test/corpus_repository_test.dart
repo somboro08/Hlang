@@ -15,10 +15,14 @@ void main() {
     final repository = CorpusRepository(
       api: CorpusApi(
         baseUrl: 'https://api.hlang.test',
-        client: MockClient((request) async => http.Response(jsonEncode([
-          {'code': 'fr', 'name': 'Français', 'is_active': true},
-          {'code': 'bba', 'name': 'Bariba', 'is_active': true},
-        ]), 200)),
+        client: MockClient((request) async => http.Response.bytes(
+          utf8.encode(jsonEncode([
+            {'code': 'fr', 'name': 'Français', 'is_active': true},
+            {'code': 'bba', 'name': 'Bariba', 'is_active': true},
+          ])),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        )),
       ),
     );
     expect(await repository.listLanguages(), hasLength(2));
