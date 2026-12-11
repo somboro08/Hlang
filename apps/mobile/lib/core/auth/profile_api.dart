@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../api/api_config.dart';
 import 'auth_token_store.dart';
+import 'supabase_auth_api.dart';
 
 class AuthenticatedUserProfile {
   const AuthenticatedUserProfile({
@@ -54,13 +55,16 @@ class AuthProfileApiException implements Exception {
 class AuthProfileApi {
   AuthProfileApi({
     required AuthTokenStore tokenStore,
+    SupabaseAuthApi? authApi,
     http.Client? client,
     String baseUrl = ApiConfig.baseUrl,
   })  : _tokenStore = tokenStore,
+        _authApi = authApi,
         _client = client ?? http.Client(),
         _baseUri = Uri.parse(baseUrl);
 
   final AuthTokenStore _tokenStore;
+  final SupabaseAuthApi? _authApi;
   final http.Client _client;
   final Uri _baseUri;
 
@@ -69,8 +73,18 @@ class AuthProfileApi {
     if (credentials == null) {
       throw const AuthProfileApiException('Connexion requise.');
     }
-    if (credentials.isAccessTokenExpired(now: now)) {
-      throw const AuthProfileApiException('Session expirée. Reconnectez-vous.');
+    late final String accessToken;
+    try {
+      if (_authApi != null) {
+        accessToken = await _authApi.requireAccessToken(now: now);
+      } else {
+        if (credentials.isAccessTokenExpired(now: now)) {
+          throw const AuthProfileApiException('Session expirée. Reconnectez-vous.');
+        }
+        accessToken = credentials.accessToken;
+      }
+    } on SupabaseAuthException catch (error) {
+      throw AuthProfileApiException(error.message, statusCode: error.statusCode);
     }
 
     late final http.Response response;
@@ -79,7 +93,7 @@ class AuthProfileApi {
         _baseUri.resolve('/v1/me'),
         headers: {
           'Accept': 'application/json',
-          'Authorization': 'Bearer ${credentials.accessToken}',
+          'Authorization': 'Bearer $accessToken',
         },
       ).timeout(const Duration(seconds: 8));
     } on Exception {
