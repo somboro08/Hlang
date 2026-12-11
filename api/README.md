@@ -1,0 +1,85 @@
+# Hlang API — Go
+
+The API is an independent Go service. Flutter communicates over versioned HTTP/JSON endpoints. The API owns authorization and business rules; PostgreSQL stores linguistic metadata and workflow state. Audio binaries belong in private object storage, never in PostgreSQL.
+
+## Implemented endpoints
+
+- `GET /healthz`: process liveness; independent of PostgreSQL.
+- `GET /readyz`: readiness; returns 503 until PostgreSQL is configured and reachable.
+- `GET /v1/meta`: API identity/version and whether authentication is enabled.
+- `GET /v1/languages`: active languages from PostgreSQL.
+- `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries. `language_code` is required; `limit` is between 1 and 100.
+- `GET /v1/items/{id}`: public entry with meanings, accepted translations and examples.
+- `GET /v1/me`: authenticated Hlang profile. Available only when Supabase Auth and PostgreSQL are configured. First successful authentication creates the internal account and profile transactionally.
+
+## Supabase Auth configuration
+
+Hlang uses Supabase Auth as its identity provider. The mobile app authenticates with Supabase using Authorization Code + PKCE and sends the Supabase **access token** to the Go API.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `8080` | HTTP listening port |
+| `APP_ENV` | `development` | Environment label |
+| `DATABASE_URL` | unset | PostgreSQL connection URL for Hlang's application data |
+| `OIDC_ISSUER` | unset | Exact Supabase Auth issuer, e.g. `https://<project-ref>.supabase.co/auth/v1` |
+| `OIDC_AUDIENCE` | unset | `authenticated` for non-anonymous Supabase user access tokens |
+
+OIDC variables must be configured together. Authentication also requires `DATABASE_URL`. The API obtains public signing keys from `{OIDC_ISSUER}/.well-known/jwks.json`; it does not use a service-role/secret key to verify users. Verification checks the cryptographic signature, issuer, audience, expiration and not-before claims. It additionally requires `role=authenticated` and `is_anonymous=false`. A Supabase project using only legacy symmetric HS256 signing cannot be verified through public JWKS: configure an asymmetric signing key (ES256 or RS256) in Supabase before enabling this integration.
+
+The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key. The display name is profile data only: values from `user_metadata` are never used for authorization.
+
+### Supabase dashboard setup
+
+1. Select the dedicated Supabase project for Hlang.
+2. In Authentication settings, configure the sign-in methods Hlang will offer (email/password and/or OTP; social providers can be added later).
+3. Configure the app's allowed redirect URLs for the Android and iOS callback schemes once those identifiers are finalized.
+4. In JWT Signing Keys, ensure an asymmetric signing key (ES256 or RS256) is active. Keep the previous key during any planned rotation until all old tokens have expired.
+5. Set the Go service variables:
+   - `OIDC_ISSUER=https://<project-ref>.supabase.co/auth/v1`
+   - `OIDC_AUDIENCE=authenticated`
+   - `DATABASE_URL` to Hlang's application database connection string.
+
+Use the Supabase **publishable** key in the Flutter client. Never ship a Supabase secret/service-role key in the app. The publishable key identifies the project; it is not a user credential. The user's access token is sent as the Bearer token. Keep the Supabase database service-role/secret key out of the mobile app and out of logs.
+
+The mobile app must use Authorization Code + PKCE with the system browser. Store tokens only in Android Keystore/iOS Keychain through the secure token store; never put them in Continuum drafts, logs or ordinary preferences.
+
+Run locally:
+
+```sh
+cd backend/api
+go mod tidy
+go test -race ./...
+go vet ./...
+go run ./cmd/api
+```
+
+## Identity data model
+
+Migration `004_user_identity_profiles.sql` adds:
+
+- `user_accounts`: internal Hlang account and status.
+- `user_identities`: unique external `issuer + subject` mapping.
+- `user_profiles`: public profile fields, separate from authentication.
+
+Migrations `001` through `004` have been applied successfully to the dedicated Hlang Supabase project (`yeocimdvrjseybsfxlll`). Migration `002` was corrected before execution so the review-task trigger uses valid PostgreSQL dollar quoting. The API never auto-runs migrations at startup; future schema changes must be reviewed and applied explicitly.
+
+## Database deployment status
+
+The four initial migrations are present in Supabase. The 22 tables in the `public` schema currently have Row Level Security (RLS) disabled. Do not expose the Supabase Data API to mobile clients until RLS is enabled and access policies have been deliberately defined. The intended architecture is Flutter → Go API → PostgreSQL; Supabase Auth is used for identity, not direct table access from the mobile app. RLS activation is pending confirmation of this access model.
+
+## Security invariants
+
+- The client cannot choose its internal user UUID, issuer, subject or role.
+- Only verified non-anonymous Supabase access tokens can reach `/v1/me`.
+- Missing, malformed, expired, wrong-issuer, wrong-audience and invalid-signature tokens are rejected.
+- Suspended/deleted accounts cannot load a profile.
+- Email is optional and never used as the stable identity key.
+- User-editable `user_metadata` is used only as a display-name fallback, never for authorization.
+- Authorization headers and tokens are not written to request logs.
+- Public corpus read routes remain available without authentication.
+
+## Remaining before production
+
+The dedicated Hlang Supabase project must be identified and configured, then the database migrations must be applied to the intended environment. Flutter's native Android/iOS project scaffolding and Supabase Authorization Code + PKCE browser flow must then be wired to the provider. Profile editing, refresh-token lifecycle, account deletion, RLS/policies for any direct client database access, object storage, write endpoints, rate limiting, monitoring and production migration execution remain separate tasks.
+
+The current service is a tested foundation, not a complete production deployment.
