@@ -10,6 +10,7 @@ The API is an independent Go service. Flutter communicates with it over versione
 - `GET /v1/meta`: API identity/version endpoint.
 - `GET /v1/languages`: active languages from PostgreSQL.
 - `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries, optionally filtered by text, description or category. `language_code` is required; `limit` is between 1 and 100.
+- `GET /v1/items/{id}`: one public entry with its meanings, accepted translations and examples. Unaccepted translation proposals are never exposed by this public route.
 - Structured JSON request logs and baseline security headers.
 - Optional PostgreSQL connection via `DATABASE_URL`; startup fails if a supplied URL cannot connect.
 
@@ -55,4 +56,4 @@ These are logical modules in one deployable service initially, not separate micr
 
 ## Not implemented yet
 
-Authentication/JWT verification, write endpoints, item detail/senses/translations endpoints, migration runner, RLS/policies, object-storage integration, upload validation, background jobs, rate limits and production observability. The initial language catalog migration `003_initial_language_catalog.sql` must be applied after migrations 001 and 002. The current service is a runnable foundation, not a production-ready API.
+Authentication/JWT verification, write endpoints, migration runner, RLS/policies, object-storage integration, upload validation, background jobs, rate limits and production observability. The initial language catalog migration `003_initial_language_catalog.sql` must be applied after migrations 001 and 002. The current service is a runnable foundation, not a production-ready API.
