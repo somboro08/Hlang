@@ -11,11 +11,11 @@ void main() {
       baseUrl: 'https://api.hlang.test',
       client: MockClient((request) async {
         expect(request.url.path, '/v1/languages');
-        return http.Response(jsonEncode([
+        return http.Response.bytes(utf8.encode(jsonEncode([
           {'code': 'fr', 'name': 'Français', 'endonym': 'Français', 'is_active': true},
           {'code': 'bba', 'name': 'Bariba', 'is_active': true},
           {'code': 'xx', 'name': 'Inactive', 'is_active': false},
-        ]), 200);
+         ])), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }),
     );
     final languages = await client.listLanguages();
