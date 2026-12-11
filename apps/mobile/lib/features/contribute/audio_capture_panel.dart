@@ -63,10 +63,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     });
     try {
       await _service.start();
-      if (!mounted) {
-        await _service.cancel();
-        return;
-      }
+      if (!mounted) return;
       setState(() {
         _recording = true;
         _busy = false;
