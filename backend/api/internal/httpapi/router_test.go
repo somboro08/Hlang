@@ -1,51 +1,62 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"testing"
+ "encoding/json"
+ "log/slog"
+ "net/http"
+ "net/http/httptest"
+ "testing"
 )
 
 func TestHealthEndpoint(t *testing.T) {
-	handler := NewRouter(Dependencies{Logger: slog.New(slog.NewTextHandler(discardWriter{}, nil))})
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body["status"] != "ok" {
-		t.Fatalf("status body = %q, want ok", body["status"])
-	}
-	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatal("security headers were not applied")
-	}
+ handler := NewRouter(Dependencies{Logger:slog.New(slog.NewTextHandler(discardWriter{}, nil))})
+ req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+ rec := httptest.NewRecorder()
+ handler.ServeHTTP(rec, req)
+ if rec.Code != http.StatusOK { t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK) }
+ var body map[string]string
+ if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+ if body["status"] != "ok" { t.Fatalf("status body = %q, want ok", body["status"]) }
+ if rec.Header().Get("X-Content-Type-Options") != "nosniff" { t.Fatal("security headers were not applied") }
 }
 
 func TestReadinessRequiresDatabase(t *testing.T) {
-	handler := NewRouter(Dependencies{})
-	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
-	}
+ handler := NewRouter(Dependencies{})
+ req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+ rec := httptest.NewRecorder()
+ handler.ServeHTTP(rec, req)
+ if rec.Code != http.StatusServiceUnavailable { t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable) }
 }
 
 func TestMetadataEndpoint(t *testing.T) {
-	handler := NewRouter(Dependencies{})
-	req := httptest.NewRequest(http.MethodGet, "/v1/meta", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
+ handler := NewRouter(Dependencies{})
+ req := httptest.NewRequest(http.MethodGet, "/v1/meta", nil)
+ rec := httptest.NewRecorder()
+ handler.ServeHTTP(rec, req)
+ if rec.Code != http.StatusOK { t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK) }
+}
+
+func TestCorpusEndpointsRequireDatabase(t *testing.T) {
+ handler := NewRouter(Dependencies{})
+ for _, path := range []string{"/v1/languages", "/v1/items?language_code=fr"} {
+  t.Run(path, func(t *testing.T) {
+   req := httptest.NewRequest(http.MethodGet, path, nil)
+   rec := httptest.NewRecorder()
+   handler.ServeHTTP(rec, req)
+   if rec.Code != http.StatusServiceUnavailable {
+    t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+   }
+  })
+ }
+}
+
+func TestValidLanguageCode(t *testing.T) {
+ for _, code := range []string{"fr", "bba", "zh-hant"} {
+  if !validLanguageCode(code) { t.Errorf("%q should be valid", code) }
+ }
+ for _, code := range []string{"", "FRA", "a", "fr_FR", "fr;drop"} {
+  if validLanguageCode(code) { t.Errorf("%q should be invalid", code) }
+ }
 }
 
 type discardWriter struct{}
