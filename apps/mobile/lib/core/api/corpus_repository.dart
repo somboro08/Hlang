@@ -56,6 +56,43 @@ class CorpusRepository {
     }
   }
 
+  
+  Future<CorpusItemDetail> getItem(String id) async {
+    try {
+      final detail = await _api.getItem(id);
+      try {
+        final preferences = await _preferencesLoader();
+        await preferences.setString(
+          _detailCacheKey(id),
+          jsonEncode(detail.toJson()),
+        );
+      } on Object {
+        // A failed cache write must not hide a successful detail response.
+      }
+      return detail;
+    } on CorpusApiException {
+      final cached = await _readDetailCache(id);
+      if (cached == null) rethrow;
+      return cached;
+    }
+  }
+
+  Future<CorpusItemDetail?> _readDetailCache(String id) async {
+    try {
+      final preferences = await _preferencesLoader();
+      final payload = preferences.getString(_detailCacheKey(id));
+      if (payload == null) return null;
+      final decoded = jsonDecode(payload);
+      return CorpusItemDetail.fromJson(
+        Map<String, dynamic>.from(decoded as Map),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  String _detailCacheKey(String id) => 'hlang.corpus.detail.v1.$id';
+
   Future<void> _saveCache(
     String languageCode,
     List<CorpusItem> items,
