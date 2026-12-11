@@ -29,6 +29,43 @@ class CorpusRepository {
   final CorpusApi _api;
   final PreferencesLoader _preferencesLoader;
 
+  Future<List<CorpusLanguage>> listLanguages() async {
+    try {
+      final languages = await _api.listLanguages();
+      try {
+        final preferences = await _preferencesLoader();
+        await preferences.setString(
+          'hlang.corpus.languages.v1',
+          jsonEncode(languages.map((language) => language.toJson()).toList()),
+        );
+      } on Object {
+        // The live catalogue remains usable if local persistence fails.
+      }
+      return languages;
+    } on CorpusApiException catch (error) {
+      if (error.statusCode != null && error.statusCode! < 500) rethrow;
+      final cached = await _readLanguagesCache();
+      if (cached == null || cached.isEmpty) rethrow;
+      return cached;
+    }
+  }
+
+  Future<List<CorpusLanguage>?> _readLanguagesCache() async {
+    try {
+      final preferences = await _preferencesLoader();
+      final payload = preferences.getString('hlang.corpus.languages.v1');
+      if (payload == null) return null;
+      final decoded = jsonDecode(payload);
+      if (decoded is! List) return null;
+      return decoded
+          .map((entry) => CorpusLanguage.fromJson(Map<String, dynamic>.from(entry as Map)))
+          .where((language) => language.isActive)
+          .toList(growable: false);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<CorpusLoadResult> listItems({
     required String languageCode,
     String query = '',
