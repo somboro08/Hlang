@@ -111,8 +111,8 @@ class WavFileInspector {
     final channels = data.getUint16(22, Endian.little);
     final sampleRate = data.getUint32(24, Endian.little);
     final bitsPerSample = data.getUint16(34, Endian.little);
-    final expectedBlockAlign = expectedChannels * (expectedBitsPerSample ~/ 8);
-    final expectedByteRate = expectedSampleRateHz * expectedBlockAlign;
+    const expectedBlockAlign = expectedChannels * (expectedBitsPerSample ~/ 8);
+    const expectedByteRate = expectedSampleRateHz * expectedBlockAlign;
 
     if (format != 1 ||
         channels != expectedChannels ||
