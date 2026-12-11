@@ -1,0 +1,104 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'api_config.dart';
+
+class CorpusItem {
+  const CorpusItem({
+    required this.id,
+    required this.languageCode,
+    required this.type,
+    required this.text,
+    this.description,
+    this.categoryId,
+    this.categoryLabel,
+  });
+
+  final String id;
+  final String languageCode;
+  final String type;
+  final String text;
+  final String? description;
+  final String? categoryId;
+  final String? categoryLabel;
+
+  factory CorpusItem.fromJson(Map<String, dynamic> json) => CorpusItem(
+        id: json['id'] as String,
+        languageCode: json['language_code'] as String,
+        type: json['type'] as String,
+        text: json['text'] as String,
+        description: json['description'] as String?,
+        categoryId: json['category_id'] as String?,
+        categoryLabel: json['category_label'] as String?,
+      );
+}
+
+class CorpusApiException implements Exception {
+  const CorpusApiException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class CorpusApi {
+  CorpusApi({
+    http.Client? client,
+    String baseUrl = ApiConfig.baseUrl,
+  })  : _client = client ?? http.Client(),
+        _baseUri = Uri.parse(baseUrl);
+
+  final http.Client _client;
+  final Uri _baseUri;
+
+  Future<List<CorpusItem>> listItems({
+    required String languageCode,
+    String query = '',
+    int limit = 50,
+  }) async {
+    final uri = _baseUri.resolve('/v1/items').replace(
+      queryParameters: {
+        'language_code': languageCode,
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'limit': limit.clamp(1, 100).toString(),
+      },
+    );
+
+    late final http.Response response;
+    try {
+      response = await _client
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 8));
+    } on Exception catch (error) {
+      throw CorpusApiException('Impossible de joindre Hlang : $error');
+    }
+
+    if (response.statusCode != 200) {
+      throw CorpusApiException(
+        'Le serveur Hlang a répondu avec le statut ${response.statusCode}.',
+        statusCode: response.statusCode,
+      );
+    }
+
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) {
+        throw const FormatException('Expected a JSON array');
+      }
+      return decoded
+          .map((entry) => CorpusItem.fromJson(
+                Map<String, dynamic>.from(entry as Map),
+              ))
+          .toList(growable: false);
+    } on FormatException catch (error) {
+      throw CorpusApiException('Réponse Hlang invalide : $error');
+    } on TypeError catch (error) {
+      throw CorpusApiException('Structure de données Hlang invalide : $error');
+    }
+  }
+
+  void close() => _client.close();
+}
