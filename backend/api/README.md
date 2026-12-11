@@ -11,6 +11,8 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `GET /v1/items?language_code=fr&q=eau&limit=50`: public corpus entries. `language_code` is required; `limit` is between 1 and 100.
 - `GET /v1/items/{id}`: public entry with meanings, accepted translations and examples.
 - `GET /v1/me`: authenticated Hlang profile. Available only when Supabase Auth and PostgreSQL are configured. First successful authentication creates the internal account and profile transactionally.
+- `GET /v1/me/consents`: authenticated user's latest speaker-consent state for each purpose.
+- `PUT /v1/me/consents/{purpose}`: append a versioned consent decision. Supported purposes: `community_playback`, `research`, `model_training`, `public_distribution`. Body: `{"status":"granted|withdrawn","consent_text_version":"v1"}`. Consent changes are append-only; withdrawal does not erase the original grant record.
 
 ## Supabase Auth configuration
 
@@ -61,7 +63,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` must be applied before enabling the new consent endpoints; it enforces one speaker profile per authenticated Hlang account. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
@@ -78,6 +80,6 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage, write endpoints, rate limiting, monitoring and production deployment remain separate tasks.
+The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, contribution submission, review voting, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Consent read/write endpoints are implemented but require migration 006 before deployment.
 
 The current service is a tested foundation, not a complete production deployment.
