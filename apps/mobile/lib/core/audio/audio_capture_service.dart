@@ -183,7 +183,20 @@ class AudioCaptureService {
       throw const AudioCaptureException('no_active_recording');
     }
 
-    final returnedPath = await _recorder.stop();
+    String? returnedPath;
+    try {
+      returnedPath = await _recorder.stop();
+    } catch (_) {
+      _activePath = null;
+      try {
+        await _recorder.cancel();
+      } catch (_) {
+        // Preserve the original stop failure; partial files are removed below.
+      }
+      final partial = File(expectedPath);
+      if (await partial.exists()) await partial.delete();
+      rethrow;
+    }
     _activePath = null;
     final path = returnedPath ?? expectedPath;
     if (p.normalize(path) != p.normalize(expectedPath)) {
@@ -221,6 +234,9 @@ class AudioCaptureService {
 
     final file = File(normalizedPath);
     if (!await file.exists()) return null;
+    final realDirectory = await directory.resolveSymbolicLinks();
+    final realFilePath = await file.resolveSymbolicLinks();
+    if (!p.isWithin(realDirectory, realFilePath)) return null;
     try {
       final metadata = await WavFileInspector.inspect(file);
       final checksum = await sha256.bind(file.openRead()).first;
@@ -244,7 +260,13 @@ class AudioCaptureService {
       throw const AudioCaptureException('audio_path_outside_private_storage');
     }
     final file = File(normalizedPath);
-    if (await file.exists()) await file.delete();
+    if (!await file.exists()) return;
+    final realDirectory = await directory.resolveSymbolicLinks();
+    final realFilePath = await file.resolveSymbolicLinks();
+    if (!p.isWithin(realDirectory, realFilePath)) {
+      throw const AudioCaptureException('audio_path_outside_private_storage');
+    }
+    await file.delete();
   }
 
   Future<void> cancel() async {
