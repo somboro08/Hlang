@@ -54,6 +54,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
+		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
+		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -148,6 +150,81 @@ func (r *Router) updateMyConsent(w http.ResponseWriter, req *http.Request) {
 	if errors.Is(err, contribution.ErrInvalidConsent) { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_consent_payload"}); return }
 	if err != nil { r.logger.Error("update speaker consent failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_update_consent"}); return }
 	writeJSON(w, http.StatusOK, result)
+}
+
+type reviewVoteRequest struct {
+	Decision string `json:"decision"`
+	Comment string `json:"comment"`
+}
+
+func (r *Router) listReviewTasks(w http.ResponseWriter, req *http.Request) {
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve reviewer profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_review_queue"}); return }
+	limit := 30
+	if raw := req.URL.Query().Get("limit"); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || parsed < 1 || parsed > 50 { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"limit_must_be_between_1_and_50"}); return }
+		limit = parsed
+	}
+	tasks, err := r.consents.ListReviewTasks(ctx, profileResult.ID, limit)
+	if err != nil { r.logger.Error("list review tasks failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_review_queue"}); return }
+	writeJSON(w, http.StatusOK, map[string]any{"tasks":tasks})
+}
+
+func (r *Router) submitReviewVote(w http.ResponseWriter, req *http.Request) {
+	taskID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(taskID) { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_review_task_id_required"}); return }
+	req.Body = http.MaxBytesReader(w, req.Body, 8192)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body reviewVoteRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_review_vote_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_review_vote_payload"})
+		return
+	} else if err == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_review_vote_payload"})
+		return
+	}
+	if (body.Decision != "approve" && body.Decision != "reject" && body.Decision != "needs_revision") ||
+		len(strings.TrimSpace(body.Comment)) > 1000 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_review_vote_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve reviewer profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_review_vote"}); return }
+	result, err := r.consents.SubmitReviewVote(ctx, profileResult.ID, taskID, body.Decision, body.Comment)
+	switch {
+	case errors.Is(err, contribution.ErrReviewTaskNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"review_task_not_found"})
+	case errors.Is(err, contribution.ErrReviewTaskClosed):
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"review_task_closed"})
+	case errors.Is(err, contribution.ErrSelfReview):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"self_review_forbidden"})
+	case errors.Is(err, contribution.ErrAlreadyVoted):
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"review_vote_already_submitted"})
+	case errors.Is(err, contribution.ErrInvalidReviewVote):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_review_vote_payload"})
+	case err != nil:
+		r.logger.Error("submit review vote failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_review_vote"})
+	default:
+		writeJSON(w, http.StatusOK, result)
+	}
 }
 
 func (r *Router) listLanguages(w http.ResponseWriter, req *http.Request) {
