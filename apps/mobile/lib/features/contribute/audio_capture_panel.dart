@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import 'package:flutter/material.dart';
 
@@ -17,22 +19,47 @@ class AudioCapturePanel extends StatefulWidget {
 
 class _AudioCapturePanelState extends State<AudioCapturePanel> {
   final AudioCaptureService _service = AudioCaptureService();
+  late final AudioPlayer _player;
+  StreamSubscription<PlayerState>? _playerStateSubscription;
+  StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<Duration?>? _durationSubscription;
   AudioRecordingResult? _result;
   Timer? _timer;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
   int _elapsedSeconds = 0;
   bool _recording = false;
+  bool _playing = false;
   bool _busy = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _player = AudioPlayer();
+    _playerStateSubscription = _player.onPlayerStateChanged.listen((state) {
+      if (!mounted) return;
+      setState(() {
+        _playing = state == PlayerState.playing;
+        if (state == PlayerState.completed) _position = Duration.zero;
+      });
+    });
+    _positionSubscription = _player.onPositionChanged.listen((position) {
+      if (mounted) setState(() => _position = position);
+    });
+    _durationSubscription = _player.onDurationChanged.listen((duration) {
+      if (mounted) setState(() => _duration = duration);
+    });
     unawaited(_restoreDraftAudio());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(_playerStateSubscription?.cancel());
+    unawaited(_positionSubscription?.cancel());
+    unawaited(_durationSubscription?.cancel());
+    unawaited(_player.dispose());
     unawaited(_service.dispose());
     super.dispose();
   }
@@ -46,6 +73,8 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       setState(() => _result = restored);
       if (restored == null) {
         await _clearDraftAudio();
+      } else {
+        setState(() => _duration = Duration(milliseconds: restored.durationMs));
       }
     } catch (_) {
       if (!mounted) return;
@@ -62,6 +91,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       _elapsedSeconds = 0;
     });
     try {
+      await _player.stop();
       await _service.start();
       if (!mounted) return;
       setState(() {
@@ -95,7 +125,11 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     try {
       final result = await _service.stop();
       if (!mounted) return;
-      setState(() => _result = result);
+      setState(() {
+        _result = result;
+        _duration = Duration(milliseconds: result.durationMs);
+        _position = Duration.zero;
+      });
       try {
         await widget.draft.updateFields(result.toDraftValues());
         if (!mounted) return;
@@ -113,16 +147,49 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     }
   }
 
+  Future<void> _togglePlayback() async {
+    final result = _result;
+    if (result == null || _busy || _recording) return;
+    try {
+      if (_playing) {
+        await _player.pause();
+      } else {
+        if (_duration > Duration.zero && _position >= _duration) {
+          await _player.seek(Duration.zero);
+        }
+        await _player.play(DeviceFileSource(result.path));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage =
+            'La lecture de cet enregistrement a échoué. Tu peux le supprimer et recommencer.');
+      }
+    }
+  }
+
+  Future<void> _seekPlayback(double value) async {
+    try {
+      await _player.seek(Duration(milliseconds: value.round()));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Impossible de déplacer la lecture audio.');
+      }
+    }
+  }
+
   Future<void> _deleteRecording() async {
     final result = _result;
     if (result == null || _busy) return;
     setState(() => _busy = true);
     try {
+      await _player.stop();
       await _service.delete(result);
       await _clearDraftAudio();
       if (!mounted) return;
       setState(() {
         _result = null;
+        _position = Duration.zero;
+        _duration = Duration.zero;
         _elapsedSeconds = 0;
         _errorMessage = null;
       });
@@ -163,7 +230,8 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     };
   }
 
-  String _formatDuration(int seconds) {
+  String _formatDuration(Duration duration) {
+    final seconds = duration.inSeconds;
     final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
     final remaining = (seconds % 60).toString().padLeft(2, '0');
     return '$minutes:$remaining';
@@ -172,6 +240,8 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final durationMs = _duration.inMilliseconds;
+    final positionMs = _position.inMilliseconds.clamp(0, durationMs);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -215,7 +285,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Enregistrement prêt · ${_formatDuration((result.durationMs / 1000).round())} · ${(result.sizeBytes / 1024).ceil()} Ko',
+                    'Enregistrement prêt · ${_formatDuration(Duration(milliseconds: result.durationMs))} · ${(result.sizeBytes / 1024).ceil()} Ko',
                     style: const TextStyle(
                       color: HlangColors.ink,
                       fontSize: 12,
@@ -225,7 +295,42 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                IconButton.filled(
+                  onPressed: _busy ? null : _togglePlayback,
+                  tooltip: _playing ? 'Mettre en pause' : 'Écouter',
+                  icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  style: IconButton.styleFrom(
+                    backgroundColor: HlangColors.blue,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+                Expanded(
+                  child: Slider(
+                    min: 0,
+                    max: durationMs > 0 ? durationMs.toDouble() : 1,
+                    value: positionMs.toDouble().clamp(
+                      0,
+                      durationMs > 0 ? durationMs.toDouble() : 1,
+                    ).toDouble(),
+                    onChanged: durationMs > 0 && !_busy
+                        ? (value) => unawaited(_seekPlayback(value))
+                        : null,
+                    activeColor: HlangColors.blue,
+                  ),
+                ),
+                Text(
+                  _formatDuration(_position),
+                  style: const TextStyle(
+                    color: HlangColors.secondaryInk,
+                    fontSize: 11,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
             OutlinedButton.icon(
               onPressed: _busy ? null : _deleteRecording,
               icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -248,7 +353,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
                 Expanded(
                   child: Text(
                     _recording
-                        ? 'Enregistrement en cours · ${_formatDuration(_elapsedSeconds)} / 02:00'
+                        ? 'Enregistrement en cours · ${_formatDuration(Duration(seconds: _elapsedSeconds))} / 02:00'
                         : 'Le fichier reste privé sur cet appareil.',
                     style: const TextStyle(
                       color: HlangColors.secondaryInk,
