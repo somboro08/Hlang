@@ -43,6 +43,12 @@ jobs:
           grep -R --include='*.gradle' --include='*.gradle.kts' -E 'applicationId =? "com.somboro.hlang"|namespace =? "com.somboro.hlang"' android
           grep -R --include='project.pbxproj' 'PRODUCT_BUNDLE_IDENTIFIER = com.somboro.hlang' ios
 
+      - name: Set up Java for Android Gradle
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Build Android debug APK
         working-directory: apps/mobile
         run: flutter build apk --debug
