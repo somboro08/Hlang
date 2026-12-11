@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  validate-and-android:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,3 +36,29 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Build Android debug APK
+        run: flutter build apk --debug
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hlang-android-debug
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  build-ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.32.8"
+          channel: stable
+          cache: true
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Build iOS without code signing
+        run: flutter build ios --no-codesign
