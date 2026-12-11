@@ -1,0 +1,62 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hlang_mobile/core/api/corpus_api.dart';
+import 'package:hlang_mobile/core/api/corpus_repository.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('saves a successful corpus response locally', () async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((_) async => http.Response(
+              jsonEncode([
+                {
+                  'id': 'item-1',
+                  'language_code': 'fr',
+                  'type': 'lexical_entry',
+                  'text': 'eau',
+                }
+              ]),
+              200,
+            )),
+      ),
+    );
+
+    final result = await repository.listItems(languageCode: 'fr');
+    final preferences = await SharedPreferences.getInstance();
+    expect(result.isFromCache, isFalse);
+    expect(preferences.getString('hlang.corpus.cache.v1.fr'), contains('eau'));
+    repository.close();
+  });
+
+  test('uses the last successful corpus cache when API is unavailable', () async {
+    SharedPreferences.setMockInitialValues({
+      'hlang.corpus.cache.v1.fr': jsonEncode([
+        {
+          'id': 'cached-item',
+          'language_code': 'fr',
+          'type': 'lexical_entry',
+          'text': 'eau',
+        }
+      ]),
+    });
+    final repository = CorpusRepository(
+      api: CorpusApi(
+        baseUrl: 'https://api.hlang.test',
+        client: MockClient((_) async => http.Response('', 503)),
+      ),
+    );
+
+    final result = await repository.listItems(languageCode: 'fr');
+    expect(result.isFromCache, isTrue);
+    expect(result.items.single.id, 'cached-item');
+    repository.close();
+  });
+}
