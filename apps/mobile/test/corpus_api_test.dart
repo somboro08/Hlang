@@ -40,8 +40,8 @@ void main() {
       baseUrl: 'https://api.hlang.test',
       client: MockClient((request) async {
         expect(request.url.path, '/v1/items/item-1');
-        return http.Response(
-          jsonEncode({
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
             'id': 'item-1',
             'language_code': 'fr',
             'type': 'lexical_entry',
@@ -70,8 +70,9 @@ void main() {
                 'context': 'Usage quotidien',
               }
             ],
-          }),
+          })),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       }),
     );
