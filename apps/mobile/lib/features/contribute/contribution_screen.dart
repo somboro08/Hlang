@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import '../../core/language/language_workspace.dart';
+import 'audio_capture_panel.dart';
 import '../../core/theme/hlang_theme.dart';
 
 class ContributionScreen extends StatefulWidget {
@@ -89,6 +90,8 @@ class _ContributionScreenState extends State<ContributionScreen> {
               Expanded(child: Text('Tu peux commencer simplement. Les précisions et les exemples sont facultatifs, mais précieux.', style: TextStyle(fontSize: 12, height: 1.45, color: HlangColors.secondaryInk))),
             ]),
           ),
+          const SizedBox(height: 20),
+          AudioCapturePanel(draft: widget.draft),
           const SizedBox(height: 24),
           const _FieldLabel(number: '01', title: 'Le mot ou l’expression', subtitle: 'La forme de départ en français.'),
           const SizedBox(height: 10),
