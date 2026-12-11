@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -10,11 +11,11 @@ import (
 )
 
 type Identity struct {
-	Issuer string
-	Subject string
-	Email string
+	Issuer        string
+	Subject       string
+	Email         string
 	EmailVerified bool
-	DisplayName string
+	DisplayName   string
 }
 
 type TokenVerifier interface {
@@ -23,11 +24,11 @@ type TokenVerifier interface {
 
 type OIDCVerifier struct {
 	verifier *oidc.IDTokenVerifier
-	issuer string
+	issuer   string
 }
 
 func NewOIDCVerifier(ctx context.Context, issuer, audience string) (*OIDCVerifier, error) {
-	issuer = strings.TrimSpace(issuer)
+	issuer = strings.TrimRight(strings.TrimSpace(issuer), "/")
 	audience = strings.TrimSpace(audience)
 	if issuer == "" || audience == "" {
 		return nil, errors.New("OIDC_ISSUER and OIDC_AUDIENCE are required")
@@ -35,15 +36,17 @@ func NewOIDCVerifier(ctx context.Context, issuer, audience string) (*OIDCVerifie
 	if !strings.HasPrefix(issuer, "https://") {
 		return nil, errors.New("OIDC_ISSUER must use HTTPS")
 	}
-	provider, err := oidc.NewProvider(ctx, issuer)
-	if err != nil {
-		return nil, err
-	}
+
+	// Supabase Auth publishes its signing keys directly at this endpoint.
+	// Avoid relying on generic OIDC discovery, which is not the JWKS contract
+	// used by Supabase access-token verification.
+	jwksURL := fmt.Sprintf("%s/.well-known/jwks.json", issuer)
+	keySet := oidc.NewRemoteKeySet(ctx, jwksURL)
+
 	return &OIDCVerifier{
 		issuer: issuer,
-		verifier: provider.Verifier(&oidc.Config{
+		verifier: oidc.NewVerifier(issuer, keySet, &oidc.Config{
 			ClientID: audience,
-			SkipClientIDCheck: false,
 		}),
 	}, nil
 }
@@ -54,21 +57,49 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		return nil, err
 	}
 	if token.Issuer != v.issuer || strings.TrimSpace(token.Subject) == "" {
-		return nil, errors.New("OIDC identity issuer or subject is invalid")
+		return nil, errors.New("Supabase identity issuer or subject is invalid")
 	}
-	identity := &Identity{Issuer: token.Issuer, Subject: token.Subject}
+
 	var claims struct {
-		Email string `json:"email"`
-		EmailVerified bool `json:"email_verified"`
-		Name string `json:"name"`
+		Role              string `json:"role"`
+		IsAnonymous       bool   `json:"is_anonymous"`
+		Email             string `json:"email"`
+		EmailVerified     bool   `json:"email_verified"`
+		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
+		UserMetadata      struct {
+			DisplayName string `json:"display_name"`
+			FullName    string `json:"full_name"`
+			Name        string `json:"name"`
+		} `json:"user_metadata"`
 	}
 	if err := token.Claims(&claims); err != nil {
 		return nil, err
 	}
-	identity.Email = strings.TrimSpace(claims.Email)
-	identity.EmailVerified = claims.EmailVerified && identity.Email != ""
-	identity.DisplayName = strings.TrimSpace(claims.Name)
+
+	// Only real authenticated-user access tokens may create or resolve Hlang
+	// accounts. Supabase anonymous sessions also use the "authenticated"
+	// Postgres role, so is_anonymous must be checked separately.
+	if claims.Role != "authenticated" || claims.IsAnonymous {
+		return nil, errors.New("Supabase token is not for a non-anonymous authenticated user")
+	}
+
+	identity := &Identity{
+		Issuer:        token.Issuer,
+		Subject:       token.Subject,
+		Email:         strings.TrimSpace(claims.Email),
+		EmailVerified: claims.EmailVerified && strings.TrimSpace(claims.Email) != "",
+		DisplayName:   strings.TrimSpace(claims.Name),
+	}
+	if identity.DisplayName == "" {
+		identity.DisplayName = strings.TrimSpace(claims.UserMetadata.DisplayName)
+	}
+	if identity.DisplayName == "" {
+		identity.DisplayName = strings.TrimSpace(claims.UserMetadata.FullName)
+	}
+	if identity.DisplayName == "" {
+		identity.DisplayName = strings.TrimSpace(claims.UserMetadata.Name)
+	}
 	if identity.DisplayName == "" {
 		identity.DisplayName = strings.TrimSpace(claims.PreferredUsername)
 	}
@@ -85,11 +116,11 @@ func IdentityFromContext(ctx context.Context) (*Identity, bool) {
 func RequireIdentity(verifier TokenVerifier, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
-		if !strings.HasPrefix(header, "Bearer ") {
+		if !strings.HasPrefix(strings.ToLower(header), "bearer ") {
 			http.Error(w, `{"error":"authentication_required"}`, http.StatusUnauthorized)
 			return
 		}
-		raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+		raw := strings.TrimSpace(header[len("Bearer "):])
 		if raw == "" || strings.ContainsAny(raw, " \t\r\n") {
 			http.Error(w, `{"error":"invalid_access_token"}`, http.StatusUnauthorized)
 			return
