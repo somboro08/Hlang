@@ -127,7 +127,7 @@ func (r *Repository) GetUnit(ctx context.Context, languageCode, slug string) (Un
 	`, languageCode, slug).Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type,
 		&unit.Title, &unit.Summary, &unit.Level, &unit.EstimatedMinutes,
-		&rawSections, &unit.SortOrder, &unit.Version, &unit.PublishedAt,
+		&rawSections, &unit.SortOrder, &unit.Version, &unit.PublishedAt, &unit.Status,
 	)
 	if errors.Is(err, pgx.ErrNoRows) { return Unit{}, ErrNotFound }
 	if err != nil { return Unit{}, err }
@@ -262,7 +262,7 @@ func (r *Repository) CreateDraft(ctx context.Context, authorID string, input Edi
 				WHERE language_code = $1 AND slug = $3), 1), $11::uuid)
 		RETURNING id::text, language_code, orthography_id::text, slug, unit_type, title,
 			summary, level, estimated_minutes, sections::text, sort_order, version,
-			COALESCE(published_at, now())
+			COALESCE(published_at, now()), publication_status
 	`, input.LanguageCode, input.OrthographyID, input.Slug, input.Type, input.Title,
 		input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder, authorID).Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
@@ -290,7 +290,7 @@ func (r *Repository) UpdateDraft(ctx context.Context, authorID, id string, input
 		WHERE id=$1::uuid AND created_by=$2::uuid AND publication_status='draft'
 		RETURNING id::text, language_code, orthography_id::text, slug, unit_type, title,
 			summary, level, estimated_minutes, sections::text, sort_order, version,
-			COALESCE(published_at, now())
+			COALESCE(published_at, now()), publication_status
 	`, id, authorID, input.LanguageCode, input.OrthographyID, input.Slug, input.Type,
 		input.Title, input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder).Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
