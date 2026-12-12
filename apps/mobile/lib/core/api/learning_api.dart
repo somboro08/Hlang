@@ -10,6 +10,12 @@ class LearningSection {
   final String body;
   final List<String> examples;
 
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'body': body,
+    'examples': examples,
+  };
+
   factory LearningSection.fromJson(Map<String, dynamic> json) => LearningSection(
     title: json['title'] as String? ?? '',
     body: json['body'] as String? ?? '',
@@ -44,6 +50,20 @@ class LearningUnit {
   final int version;
   final String? orthographyId;
 
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'language_code': languageCode,
+    'slug': slug,
+    'type': type,
+    'title': title,
+    'summary': summary,
+    'level': level,
+    'estimated_minutes': estimatedMinutes,
+    'sections': sections.map((section) => section.toJson()).toList(),
+    'version': version,
+    if (orthographyId != null) 'orthography_id': orthographyId,
+  };
+
   factory LearningUnit.fromJson(Map<String, dynamic> json) => LearningUnit(
     id: json['id'] as String,
     languageCode: json['language_code'] as String,
@@ -67,6 +87,11 @@ class LearningOrthography {
   final String name;
   final String version;
   final String? notes;
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'name': name, 'version': version,
+    if (notes != null) 'notes': notes,
+  };
 
   factory LearningOrthography.fromJson(Map<String, dynamic> json) => LearningOrthography(
     id: json['id'] as String,
@@ -93,6 +118,14 @@ class LearningGrapheme {
   final String? displayName;
   final String? exampleText;
   final String? exampleTranslation;
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'grapheme': grapheme, 'sort_order': sortOrder,
+    if (phoneme != null) 'phoneme': phoneme,
+    if (displayName != null) 'display_name': displayName,
+    if (exampleText != null) 'example_text': exampleText,
+    if (exampleTranslation != null) 'example_translation': exampleTranslation,
+  };
 
   factory LearningGrapheme.fromJson(Map<String, dynamic> json) => LearningGrapheme(
     id: json['id'] as String,
@@ -121,6 +154,11 @@ class LearningRule {
   final List<String> examples;
   final int sortOrder;
 
+  Map<String, dynamic> toJson() => {
+    'id': id, 'slug': slug, 'title': title, 'explanation': explanation,
+    'examples': examples, 'sort_order': sortOrder,
+  };
+
   factory LearningRule.fromJson(Map<String, dynamic> json) => LearningRule(
     id: json['id'] as String,
     slug: json['slug'] as String,
@@ -136,6 +174,12 @@ class LearningReference {
   final LearningOrthography? orthography;
   final List<LearningGrapheme> graphemes;
   final List<LearningRule> rules;
+
+  Map<String, dynamic> toJson() => {
+    if (orthography != null) 'orthography': orthography!.toJson(),
+    'graphemes': graphemes.map((item) => item.toJson()).toList(),
+    'rules': rules.map((item) => item.toJson()).toList(),
+  };
 
   factory LearningReference.fromJson(Map<String, dynamic> json) {
     final rawOrthography = json['orthography'];
