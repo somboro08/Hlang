@@ -339,7 +339,20 @@ func (w *DeletionWorker) finalize(ctx context.Context, job deletionJob) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `DELETE FROM user_accounts WHERE id = $1::uuid`, job.accountID); err != nil {
+	// Keep a minimal, non-email identity tombstone with status=deleted.
+	// Supabase access JWTs remain valid until exp; retaining issuer+subject
+	// prevents a still-valid token from recreating a fresh Hlang account.
+	if _, err := tx.Exec(ctx, `DELETE FROM user_profiles WHERE user_id = $1::uuid`, job.accountID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE user_identities
+		SET email = NULL, email_verified = false, last_authenticated_at = NULL
+		WHERE user_id = $1::uuid
+	`, job.accountID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE privacy_requests SET user_id = NULL WHERE id = $1::uuid`, job.requestID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
