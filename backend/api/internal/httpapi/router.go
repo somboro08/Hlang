@@ -58,6 +58,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/meta", r.metadata)
 	mux.HandleFunc("GET /v1/languages", r.listLanguages)
 	mux.HandleFunc("GET /v1/items", r.listItems)
+	mux.HandleFunc("GET /v1/items/page", r.listItemsPage)
+	mux.HandleFunc("GET /v1/categories", r.listCategories)
 	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
@@ -1030,6 +1032,79 @@ func (r *Router) listItems(w http.ResponseWriter, req *http.Request) {
 	if err != nil { r.logger.Error("list corpus items failed", "error", err, "language_code", languageCode); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_items"}); return }
 	writeJSON(w, http.StatusOK, items)
 }
+
+func (r *Router) listCategories(w http.ResponseWriter, req *http.Request) {
+	if r.corpus == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"})
+		return
+	}
+	languageCode := strings.TrimSpace(req.URL.Query().Get("language_code"))
+	if !validLanguageCode(languageCode) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_language_code_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 4*time.Second)
+	defer cancel()
+	categories, err := r.corpus.ListCategories(ctx, languageCode)
+	if err != nil {
+		r.logger.Error("list corpus categories failed", "error", err, "language_code", languageCode)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_categories"})
+		return
+	}
+	writeJSON(w, http.StatusOK, categories)
+}
+
+func (r *Router) listItemsPage(w http.ResponseWriter, req *http.Request) {
+	if r.corpus == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"})
+		return
+	}
+	values := req.URL.Query()
+	languageCode := strings.TrimSpace(values.Get("language_code"))
+	query := strings.TrimSpace(values.Get("q"))
+	categoryID := strings.TrimSpace(values.Get("category_id"))
+	itemType := strings.TrimSpace(values.Get("type"))
+	cursor := strings.TrimSpace(values.Get("cursor"))
+	if !validLanguageCode(languageCode) || len(query) > 120 || len(cursor) > 1024 ||
+		(categoryID != "" && !validUUID(categoryID)) || !validCorpusItemType(itemType) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_corpus_filters"})
+		return
+	}
+	limit := 30
+	if raw := values.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"limit_must_be_between_1_and_100"})
+			return
+		}
+		limit = parsed
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	page, err := r.corpus.ListItemsPage(ctx, languageCode, query, categoryID, itemType, cursor, limit)
+	if err != nil {
+		if strings.Contains(err.Error(), "invalid corpus cursor") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_corpus_cursor"})
+			return
+		}
+		r.logger.Error("list paginated corpus items failed", "error", err, "language_code", languageCode)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_items"})
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func validCorpusItemType(value string) bool {
+	if value == "" { return true }
+	switch value {
+	case "lexical_entry", "phrase", "sentence", "passage", "document",
+		"proverb", "idiom", "song", "concept", "image_prompt":
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *Router) getItem(w http.ResponseWriter, req *http.Request) {
 	if r.corpus == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"}); return }
 	id := strings.TrimSpace(req.PathValue("id"))
