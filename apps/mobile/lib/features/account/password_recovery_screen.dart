@@ -109,9 +109,13 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
                         ),
                         validator: (value) {
                           final email = value?.trim() ?? '';
-                          return RegExp(r'^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$').hasMatch(email)
-                              ? null
-                              : 'Saisis une adresse e-mail valide.';
+                          final at = email.indexOf('@');
+                          final valid = at > 0 &&
+                              at == email.lastIndexOf('@') &&
+                              at < email.length - 3 &&
+                              email.indexOf('.', at) > at + 1 &&
+                              !email.contains(' ');
+                          return valid ? null : 'Saisis une adresse e-mail valide.';
                         },
                       ),
                       if (_codeSent) ...[
