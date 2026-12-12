@@ -37,6 +37,8 @@ class _ContributionScreenState extends State<ContributionScreen> with WidgetsBin
   late final LearningRepository _learningRepository;
   bool _syncingConsents = false;
 
+  bool get _lexicalPending => widget.draft.values['lexicalSubmissionPending'] == true;
+
   @override
   void initState() {
     super.initState();
@@ -465,21 +467,21 @@ class _ContributionScreenState extends State<ContributionScreen> with WidgetsBin
           const SizedBox(height: 24),
           const _FieldLabel(number: '01', title: 'Le mot ou l’expression', subtitle: 'La forme de départ en français.'),
           const SizedBox(height: 10),
-          TextField(controller: _source, onChanged: (value) => unawaited(_update('sourceText', value)), textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: 'Un mot en ${workspace.source.name}…')),
+          TextField(controller: _source, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('sourceText', value)), textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: 'Un mot en ${workspace.source.name}…')),
           const SizedBox(height: 22),
           _FieldLabel(number: '02', title: 'Ta proposition en ${workspace.target.name}', subtitle: 'Écris la forme que tu connais. Une variante est toujours la bienvenue.'),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _target, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
+          LinguisticTextField(controller: _target, enabled: !_lexicalPending, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
           const SizedBox(height: 22),
           const _FieldLabel(number: '03', title: 'Le contexte', subtitle: 'Dans quelle situation utilise-t-on ce mot ?'),
           const SizedBox(height: 10),
-          TextField(controller: _context, onChanged: (value) => unawaited(_update('context', value)), minLines: 3, maxLines: 5, decoration: const InputDecoration(hintText: 'Sens, nuance, région, situation…')),
+          TextField(controller: _context, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('context', value)), minLines: 3, maxLines: 5, decoration: const InputDecoration(hintText: 'Sens, nuance, région, situation…')),
           const SizedBox(height: 22),
           const _FieldLabel(number: '04', title: 'Un exemple de phrase', subtitle: 'Associe un exemple français à son équivalent dans la langue cible.'),
           const SizedBox(height: 10),
-          TextField(controller: _exampleSource, onChanged: (value) => unawaited(_update('exampleSource', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.source.name} (facultatif)')),
+          TextField(controller: _exampleSource, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('exampleSource', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.source.name} (facultatif)')),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _exampleTarget, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
+          LinguisticTextField(controller: _exampleTarget, enabled: !_lexicalPending, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
           const SizedBox(height: 22),
           SizedBox(
             width: double.infinity,
@@ -488,7 +490,7 @@ class _ContributionScreenState extends State<ContributionScreen> with WidgetsBin
               icon: _submitting
                   ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : Icon(_submitted ? Iconsax.tick_circle : Iconsax.send_2),
-              label: Text(_submitting ? 'Envoi en cours…' : _submitted ? 'Contribution envoyée' : 'Envoyer à la communauté'),
+              label: Text(_submitting ? 'Envoi en cours…' : _submitted ? 'Contribution envoyée' : _lexicalPending ? 'Envoi en attente · Réessayer' : 'Envoyer à la communauté'),
               style: FilledButton.styleFrom(
                 backgroundColor: HlangColors.blue,
                 foregroundColor: Colors.white,
