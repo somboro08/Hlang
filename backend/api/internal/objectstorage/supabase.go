@@ -37,7 +37,13 @@ func NewSupabase(baseURL, bucket, secret string, client *http.Client) (*Supabase
 		return nil, fmt.Errorf("Supabase storage bucket and secret key are required")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 3 * time.Minute}
+		client = &http.Client{
+			Timeout: 3 * time.Minute,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				// Never forward the server-only API key to a redirect target.
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	return &Supabase{baseURL:baseURL, bucket:bucket, secret:secret, client:client}, nil
 }
