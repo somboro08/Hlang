@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/media_asset_api.dart';
 import '../../core/api/oral_tradition_api.dart';
 import '../../core/api/review_api.dart';
+import '../../core/api/relation_api.dart';
 import '../../core/auth/auth_session_controller.dart';
 
 class ReviewQueueScreen extends StatefulWidget {
@@ -18,9 +19,11 @@ class ReviewQueueScreen extends StatefulWidget {
 class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     with SingleTickerProviderStateMixin {
   late final ReviewApi _api;
+  late final RelationApi _relationApi;
   late final TabController _tabs;
   List<OralTraditionRecord> _oral = [];
   List<MediaAssetRecord> _images = [];
+  List<RelationProposal> _relations = [];
   bool _loading = true;
   String? _error;
   String? _busyId;
@@ -29,13 +32,15 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
   void initState() {
     super.initState();
     _api = ReviewApi(accessToken: widget.authSession.requireAccessToken);
-    _tabs = TabController(length: 2, vsync: this);
+    _relationApi = RelationApi(accessToken: widget.authSession.requireAccessToken);
+    _tabs = TabController(length: 3, vsync: this);
     unawaited(_load());
   }
 
   @override
   void dispose() {
     _api.close();
+    _relationApi.close();
     _tabs.dispose();
     super.dispose();
   }
@@ -46,11 +51,16 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
       _error = null;
     });
     try {
-      final result = await Future.wait([_api.oralQueue(), _api.imageQueue()]);
+      final result = await Future.wait([
+        _api.oralQueue(),
+        _api.imageQueue(),
+        _relationApi.reviewQueue(),
+      ]);
       if (!mounted) return;
       setState(() {
         _oral = result[0] as List<OralTraditionRecord>;
         _images = result[1] as List<MediaAssetRecord>;
+        _relations = result[2] as List<RelationProposal>;
         _loading = false;
       });
     } on Exception catch (error) {
@@ -128,6 +138,71 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
+  }
+
+  Future<void> _decideRelation(RelationProposal proposal, bool approve) async {
+    final note = await _reviewNote(
+      '${proposal.fromText} → ${proposal.toText}',
+      approve ? 'Valider' : 'Refuser',
+    );
+    if (note == null || !mounted) return;
+    if (!approve && note.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Une explication est obligatoire pour refuser une relation.')),
+      );
+      return;
+    }
+    setState(() => _busyId = proposal.id);
+    try {
+      await _relationApi.decide(proposal.id, approve: approve, note: note);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(approve ? 'Relation publiée dans le corpus.' : 'Proposition refusée.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Widget _relationCard(RelationProposal proposal) {
+    final busy = _busyId == proposal.id;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${proposal.fromText}  →  ${proposal.toText}',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            const SizedBox(height: 6),
+            Text('${proposal.relationKind} · ${proposal.languageCode.toUpperCase()}'),
+            if ((proposal.note ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(proposal.note!),
+            ],
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: _busyId == null ? () => _decideRelation(proposal, false) : null,
+                child: const Text('Refuser'),
+              )),
+              const SizedBox(width: 10),
+              Expanded(child: FilledButton(
+                onPressed: _busyId == null ? () => _decideRelation(proposal, true) : null,
+                child: const Text('Valider'),
+              )),
+            ]),
+            if (busy) const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _oralCard(OralTraditionRecord record) {
@@ -265,6 +340,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
           tabs: const [
             Tab(text: 'Proverbes et chants'),
             Tab(text: 'Images'),
+            Tab(text: 'Relations'),
           ],
         ),
         actions: [
@@ -298,6 +374,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
                   children: [
                     _queue(_oral.map(_oralCard).toList(), 'Aucun contenu oral à vérifier.'),
                     _queue(_images.map(_imageCard).toList(), 'Aucune image à modérer.'),
+                    _queue(_relations.map(_relationCard).toList(), 'Aucune relation à vérifier.'),
                   ],
                 ),
     );

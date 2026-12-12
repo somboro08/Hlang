@@ -3,14 +3,17 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../../core/api/corpus_api.dart';
 import '../../core/api/corpus_repository.dart';
+import '../../core/api/relation_api.dart';
+import '../../core/auth/auth_session_controller.dart';
 import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 
 class WordDetailScreen extends StatefulWidget {
-  const WordDetailScreen({required this.word, this.itemId, super.key});
+  const WordDetailScreen({required this.word, this.itemId, this.authSession, super.key});
 
   final String word;
   final String? itemId;
+  final AuthSessionController? authSession;
 
   @override
   State<WordDetailScreen> createState() => _WordDetailScreenState();
@@ -45,6 +48,178 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
   void dispose() {
     _repository.close();
     super.dispose();
+  }
+
+  Future<void> _proposeRelation(CorpusItemDetail detail) async {
+    final session = widget.authSession;
+    if (session == null || !session.isSignedIn) return;
+    final searchController = TextEditingController();
+    final noteController = TextEditingController();
+    String relationKind = 'related_to';
+    CorpusItem? selectedItem;
+    Future<CorpusPageLoadResult>? searchFuture;
+
+    final selected = await showDialog<CorpusItem>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Proposer une relation'),
+          content: SizedBox(
+            width: 520,
+            height: 440,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: relationKind,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Type de relation'),
+                  items: const [
+                    DropdownMenuItem(value: 'synonym_of', child: Text('Synonyme de')),
+                    DropdownMenuItem(value: 'antonym_of', child: Text('Contraire de')),
+                    DropdownMenuItem(value: 'part_of', child: Text('Fait partie de')),
+                    DropdownMenuItem(value: 'derived_from', child: Text('Dérivé de')),
+                    DropdownMenuItem(value: 'related_to', child: Text('Associé à')),
+                    DropdownMenuItem(value: 'refers_to', child: Text('Fait référence à')),
+                    DropdownMenuItem(value: 'used_in', child: Text('Utilisé dans')),
+                    DropdownMenuItem(value: 'variant_of', child: Text('Variante de')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => relationKind = value);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: searchController,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (value) {
+                    final query = value.trim();
+                    if (query.isEmpty) return;
+                    setDialogState(() {
+                      selectedItem = null;
+                      searchFuture = _repository.listItemsPage(
+                        languageCode: detail.item.languageCode,
+                        query: query,
+                        limit: 12,
+                      );
+                    });
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Rechercher l’entrée liée',
+                    hintText: 'Saisis un mot du corpus',
+                    suffixIcon: IconButton(
+                      tooltip: 'Rechercher',
+                      onPressed: () {
+                        final query = searchController.text.trim();
+                        if (query.isEmpty) return;
+                        setDialogState(() {
+                          selectedItem = null;
+                          searchFuture = _repository.listItemsPage(
+                            languageCode: detail.item.languageCode,
+                            query: query,
+                            limit: 12,
+                          );
+                        });
+                      },
+                      icon: const Icon(Iconsax.search_normal_1),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: searchFuture == null
+                      ? const Center(child: Text('Recherche une entrée pour la sélectionner.'))
+                      : FutureBuilder<CorpusPageLoadResult>(
+                          future: searchFuture,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState == ConnectionState.waiting) {
+                              return const Center(child: CircularProgressIndicator());
+                            }
+                            if (snapshot.hasError) {
+                              return const Center(child: Text('Recherche indisponible. Réessaie.'));
+                            }
+                            final items = snapshot.data?.page.items ?? const <CorpusItem>[];
+                            if (items.isEmpty) {
+                              return const Center(child: Text('Aucune entrée publique trouvée.'));
+                            }
+                            return ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (context, index) {
+                                final item = items[index];
+                                final isSelected = selectedItem?.id == item.id;
+                                return ListTile(
+                                  dense: true,
+                                  selected: isSelected,
+                                  title: Text(item.text),
+                                  subtitle: Text(item.categoryLabel ?? item.type),
+                                  trailing: isSelected ? const Icon(Iconsax.tick_circle, color: HlangColors.blue) : null,
+                                  onTap: () => setDialogState(() => selectedItem = item),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                ),
+                TextField(
+                  controller: noteController,
+                  maxLength: 1000,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Contexte ou justification (facultatif)',
+                  ),
+                ),
+                if (selectedItem != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Sélection : ${selectedItem!.text}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, color: HlangColors.blue),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: selectedItem == null ? null : () => Navigator.pop(dialogContext, selectedItem),
+              child: const Text('Envoyer la proposition'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    searchController.dispose();
+    final note = noteController.text.trim();
+    noteController.dispose();
+    if (selected == null || !mounted) return;
+
+    final api = RelationApi(accessToken: session.requireAccessToken);
+    try {
+      await api.createProposal(
+        fromItemId: detail.item.id,
+        toItemId: selected.id,
+        relationKind: relationKind,
+        note: note,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Proposition envoyée. Elle sera visible après validation indépendante.')),
+      );
+      setState(() => _detailFuture = _loadDetail());
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      api.close();
+    }
   }
 
   @override
@@ -239,6 +414,7 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
                                     builder: (_) => WordDetailScreen(
                                       word: relation.relatedText,
                                       itemId: relation.relatedItemId,
+                                      authSession: widget.authSession,
                                     ),
                                   ),
                                 ),
@@ -256,6 +432,19 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
                         ],
                       ),
               ),
+              if (detail != null && widget.authSession?.isSignedIn == true) ...[
+                OutlinedButton.icon(
+                  onPressed: () => _proposeRelation(detail),
+                  icon: const Icon(Iconsax.add_circle),
+                  label: const Text('Proposer une relation linguistique'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: HlangColors.blue,
+                    side: const BorderSide(color: HlangColors.blue),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               _DetailSection(
                 title: 'Variantes',
