@@ -7,6 +7,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import '../../core/api/corpus_api.dart';
 import '../../core/api/corpus_repository.dart';
 import '../../core/theme/hlang_theme.dart';
+import '../../core/auth/auth_session_controller.dart';
 import 'word_detail_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
@@ -14,11 +15,13 @@ class ExploreScreen extends StatefulWidget {
     this.initialQuery = '',
     required this.draft,
     required this.autosaveController,
+    required this.authSession,
     super.key,
   });
 
   final DraftSession draft;
   final DraftAutosaveController autosaveController;
+  final AuthSessionController authSession;
   final String initialQuery;
 
   @override
@@ -397,7 +400,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               item: item,
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => WordDetailScreen(word: item.text, itemId: item.id),
+                                  builder: (_) => WordDetailScreen(word: item.text, itemId: item.id, authSession: widget.authSession),
                                 ),
                               ),
                             ),
