@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS linguistic_relation_proposals (
   created_by uuid NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewer_id uuid REFERENCES user_accounts(id) ON DELETE SET NULL,
+  reviewer_id uuid REFERENCES user_accounts(id) ON DELETE RESTRICT,
   review_note text,
   created_at timestamptz NOT NULL DEFAULT now(),
   reviewed_at timestamptz,
