@@ -17,8 +17,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type ObjectStorage interface {
+type AudioStorage interface {
 	DeleteAudioObject(context.Context, string) error
+}
+
+type ImageStorage interface {
 	DeleteImageObject(context.Context, string) error
 }
 
@@ -29,8 +32,8 @@ type AuthAdmin interface {
 type DeletionWorker struct {
 	db *pgxpool.Pool
 	auth AuthAdmin
-	audio ObjectStorage
-	images ObjectStorage
+	audio AudioStorage
+	images ImageStorage
 	logger *slog.Logger
 	httpClient *http.Client
 }
@@ -41,7 +44,7 @@ type deletionJob struct {
 	authUserID string
 }
 
-func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audio, images ObjectStorage, logger *slog.Logger) (*DeletionWorker, error) {
+func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audio AudioStorage, images ImageStorage, logger *slog.Logger) (*DeletionWorker, error) {
 	if db == nil {
 		return nil, errors.New("privacy deletion worker requires a database")
 	}
@@ -61,7 +64,6 @@ func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audi
 		audio: audio,
 		images: images,
 		logger: logger,
-		httpClient: &http.Client{Timeout: 20 * time.Second},
 	}, nil
 }
 
