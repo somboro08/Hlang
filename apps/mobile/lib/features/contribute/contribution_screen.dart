@@ -327,7 +327,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
         'exampleSource': _exampleSource.text,
         'exampleTarget': _exampleTarget.text,
       });
-      final workspace = LanguageWorkspace.initial;
+      const workspace = LanguageWorkspace.initial;
       final result = await _syncService.submitLexicalContribution(
         requestId: requestId,
         sourceLanguageCode: workspace.source.code,
