@@ -1,0 +1,268 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/api/privacy_api.dart';
+import '../../core/auth/auth_session_controller.dart';
+
+class PrivacyManagementScreen extends StatefulWidget {
+  const PrivacyManagementScreen({required this.authSession, super.key});
+
+  final AuthSessionController authSession;
+
+  @override
+  State<PrivacyManagementScreen> createState() => _PrivacyManagementScreenState();
+}
+
+class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
+  late final PrivacyApi _api;
+  List<PrivacyRequestRecord> _requests = [];
+  bool _loading = true;
+  bool _exporting = false;
+  String? _busyType;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = PrivacyApi(accessToken: widget.authSession.requireAccessToken);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _api.close();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final requests = await _api.listRequests();
+      if (!mounted) return;
+      setState(() {
+        _requests = requests;
+        _loading = false;
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    try {
+      final data = await _api.exportMyData();
+      if (!mounted) return;
+      final formatted = const JsonEncoder.withIndent('  ').convert(data);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Export de mes données'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                formatted,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fermer'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: formatted));
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Export JSON copié dans le presse-papiers.')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy),
+              label: const Text('Copier le JSON'),
+            ),
+          ],
+        ),
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _requestDeletion() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Demander la suppression du compte ?'),
+        content: const Text(
+          'Cette demande sera enregistrée pour traitement. Elle ne supprime pas immédiatement le compte ni les données : une vérification et une procédure de suppression sécurisée restent nécessaires.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Envoyer la demande'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await _createRequest('deletion');
+  }
+
+  Future<void> _createRequest(String type) async {
+    setState(() => _busyType = type);
+    try {
+      await _api.createRequest(type);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(type == 'export'
+              ? 'Demande d’export enregistrée.'
+              : 'Demande de suppression enregistrée pour traitement.'),
+        ),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyType = null);
+    }
+  }
+
+  String _typeLabel(String type) => switch (type) {
+        'export' => 'Export des données',
+        'deletion' => 'Suppression du compte',
+        _ => type,
+      };
+
+  String _statusLabel(String status) => switch (status) {
+        'requested' => 'Demandée',
+        'processing' => 'En traitement',
+        'completed' => 'Terminée',
+        'rejected' => 'Refusée',
+        'cancelled' => 'Annulée',
+        _ => status,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Confidentialité et données'),
+        actions: [
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.shield_outlined, size: 42),
+                        const SizedBox(height: 12),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    const Icon(Icons.privacy_tip_outlined, size: 42),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Tes données restent sous ton contrôle',
+                      style: theme.textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Consulte une copie structurée des données associées à ton compte ou enregistre une demande de suppression.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _exporting ? null : _export,
+                      icon: _exporting
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.download_outlined),
+                      label: Text(_exporting ? 'Préparation…' : 'Exporter mes données'),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _busyType == null ? _requestDeletion : null,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Demander la suppression du compte'),
+                    ),
+                    const SizedBox(height: 26),
+                    Text('Historique des demandes', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    if (_requests.isEmpty)
+                      const Text('Aucune demande enregistrée.')
+                    else
+                      for (final request in _requests)
+                        Card(
+                          child: ListTile(
+                            leading: Icon(
+                              request.requestType == 'deletion'
+                                  ? Icons.delete_outline
+                                  : Icons.file_download_outlined,
+                            ),
+                            title: Text(_typeLabel(request.requestType)),
+                            subtitle: Text(
+                              '${_statusLabel(request.status)} · ${request.requestedAt.toString()}',
+                            ),
+                            trailing: request.status == 'requested' || request.status == 'processing'
+                                ? const Icon(Icons.schedule)
+                                : const Icon(Icons.check_circle_outline),
+                          ),
+                        ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'À noter : l’export contient les données structurées et les métadonnées de tes contributions. Les fichiers audio et images eux-mêmes ne sont pas encore inclus dans ce fichier.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+    );
+  }
+}
