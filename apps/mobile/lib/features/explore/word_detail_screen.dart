@@ -414,6 +414,7 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
                                     builder: (_) => WordDetailScreen(
                                       word: relation.relatedText,
                                       itemId: relation.relatedItemId,
+                                      authSession: widget.authSession,
                                     ),
                                   ),
                                 ),
