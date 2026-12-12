@@ -20,10 +20,16 @@ import (
 	"hlang/backend/api/internal/profile"
 )
 
+type AudioStorage interface {
+	CreateSignedUpload(context.Context, string, string) (string, error)
+	ObjectExists(context.Context, string) (bool, error)
+}
+
 type Dependencies struct {
 	Logger *slog.Logger
 	DB *pgxpool.Pool
 	AuthVerifier auth.TokenVerifier
+	AudioStorage AudioStorage
 }
 type Router struct {
 	logger *slog.Logger
@@ -32,12 +38,13 @@ type Router struct {
 	profiles *profile.Repository
 	consents *contribution.Repository
 	verifier auth.TokenVerifier
+	audioStorage AudioStorage
 }
 
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil { logger = slog.Default() }
-	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier}
+	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage}
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
 		r.profiles = profile.NewRepository(deps.DB)
@@ -57,6 +64,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
+		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
+		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -84,6 +93,153 @@ func (r *Router) me(w http.ResponseWriter, req *http.Request) {
 	if err != nil { r.logger.Error("resolve authenticated profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_profile"}); return }
 	writeJSON(w, http.StatusOK, result)
 }
+
+type audioUploadRequest struct {
+	UploadID string `json:"upload_id"`
+	LanguageCode string `json:"language_code"`
+	SourceText string `json:"source_text"`
+	TargetText string `json:"target_text"`
+	ContextNote string `json:"context_note"`
+	MimeType string `json:"mime_type"`
+	FileSizeBytes int64 `json:"file_size_bytes"`
+	DurationMS int `json:"duration_ms"`
+	SampleRateHz int `json:"sample_rate_hz"`
+	Channels int `json:"channels"`
+	ChecksumSHA256 string `json:"checksum_sha256"`
+}
+
+func (r *Router) createAudioUpload(w http.ResponseWriter, req *http.Request) {
+	if r.audioStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_not_configured"})
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 16*1024)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body audioUploadRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload_payload"})
+		return
+	}
+	if !validUUID(body.UploadID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_upload_id_required"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 12*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio contributor profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_upload"})
+		return
+	}
+	upload, err := r.consents.CreateAudioUpload(ctx, profileResult.ID, contribution.AudioUploadInput{
+		UploadID:body.UploadID, LanguageCode:body.LanguageCode,
+		SourceText:body.SourceText, TargetText:body.TargetText, ContextNote:body.ContextNote,
+		MimeType:body.MimeType, FileSizeBytes:body.FileSizeBytes,
+		DurationMS:body.DurationMS, SampleRateHz:body.SampleRateHz,
+		Channels:body.Channels, ChecksumSHA256:body.ChecksumSHA256,
+	})
+	if errors.Is(err, contribution.ErrInvalidAudioUpload) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload_metadata"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("create audio upload record failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_upload"})
+		return
+	}
+	signedURL, err := r.audioStorage.CreateSignedUpload(ctx, upload.ObjectKey, body.MimeType)
+	if err != nil {
+		r.logger.Error("create signed audio upload URL failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_create_upload_url"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"upload_id":upload.UploadID, "audio_contribution_id":upload.ID,
+		"object_key":upload.ObjectKey, "status":upload.Status, "upload_url":signedURL,
+		"method":"PUT", "content_type":body.MimeType,
+	})
+}
+
+func (r *Router) completeAudioUpload(w http.ResponseWriter, req *http.Request) {
+	if r.audioStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_not_configured"})
+		return
+	}
+	uploadID := strings.TrimSpace(req.PathValue("uploadID"))
+	if !validUUID(uploadID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_upload_id_required"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 12*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio contributor profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
+		return
+	}
+	objectKey, err := r.consents.AudioObjectKey(ctx, profileResult.ID, uploadID)
+	if errors.Is(err, contribution.ErrAudioUploadNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_upload_not_found"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio object key failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
+		return
+	}
+	exists, err := r.audioStorage.ObjectExists(ctx, objectKey)
+	if err != nil {
+		r.logger.Error("verify uploaded audio object failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_verify_audio_object"})
+		return
+	}
+	if !exists {
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"audio_object_not_uploaded"})
+		return
+	}
+	result, err := r.consents.CompleteAudioUpload(ctx, profileResult.ID, uploadID)
+	if errors.Is(err, contribution.ErrAudioUploadNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_upload_not_found"})
+		return
+	}
+	if errors.Is(err, contribution.ErrAudioUploadConflict) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"audio_upload_not_completable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("complete audio upload failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 type consentRequest struct {
 	Status string `json:"status"`
 	ConsentTextVersion string `json:"consent_text_version"`
