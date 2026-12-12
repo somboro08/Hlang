@@ -34,6 +34,28 @@ func TestPasswordResetReturnsGenericAcceptedResponse(t *testing.T) {
 	if !strings.Contains(body["message"], "If an account exists") { t.Fatalf("response may reveal account existence: %#v", body) }
 }
 
+func TestPasswordResetThrottlesRepeatedRequestsForSameAddress(t *testing.T) {
+	calls := 0
+	router := &Router{
+		logger: slog.New(slog.NewTextHandler(discardWriter{}, nil)),
+		passwordRecovery: recoverySenderFunc(func(context.Context, string) error {
+			calls++
+			return nil
+		}),
+	}
+	for i := 0; i < 2; i++ {
+		request := httptest.NewRequest(http.MethodPost, "/v1/auth/password-reset", strings.NewReader(`{"email":"person@example.com"}`))
+		response := httptest.NewRecorder()
+		router.requestPasswordReset(response, request)
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("request %d status = %d, want 202", i, response.Code)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("recovery delivery calls = %d, want 1", calls)
+	}
+}
+
 func TestPasswordResetDoesNotRevealProviderErrors(t *testing.T) {
 	router := &Router{
 		logger: slog.New(slog.NewTextHandler(discardWriter{}, nil)),
