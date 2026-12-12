@@ -27,6 +27,10 @@ type oralTraditionRequest struct {
 	AttributionMode string `json:"attribution_mode"`
 }
 
+type oralTraditionVisibilityRequest struct {
+	Visibility string `json:"visibility"`
+}
+
 type oralTraditionDecisionRequest struct {
 	Decision string `json:"decision"`
 	Note string `json:"note"`
@@ -190,5 +194,46 @@ func (r *Router) decideOralTradition(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_review_oral_tradition"})
 	default:
 		writeJSON(w, http.StatusOK, map[string]string{"status": "decision_recorded"})
+	}
+}
+
+
+func (r *Router) setMyOralTraditionVisibility(w http.ResponseWriter, req *http.Request) {
+	recordID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(recordID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_oral_tradition_id_required"})
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 4096)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body oralTraditionVisibilityRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_oral_tradition_visibility"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_oral_tradition_visibility"})
+		return
+	}
+	profileResult, err := r.authenticatedProfile(req)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
+	defer cancel()
+	err = r.consents.SetOralTraditionVisibility(ctx, profileResult.ID, recordID, strings.TrimSpace(body.Visibility))
+	switch {
+	case errors.Is(err, contribution.ErrInvalidOralTradition):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_oral_tradition_visibility"})
+	case errors.Is(err, contribution.ErrOralTraditionNotAllowed):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "public_distribution_consent_required_or_record_not_owned"})
+	case err != nil:
+		r.logger.Error("change oral tradition visibility failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_change_oral_tradition_visibility"})
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"visibility": body.Visibility})
 	}
 }
