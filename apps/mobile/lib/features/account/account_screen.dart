@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/auth/auth_session_controller.dart';
 import 'contribution_history_screen.dart';
+import 'consent_management_screen.dart';
 import '../learn/editorial_workspace_screen.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -157,6 +158,16 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   icon: const Icon(Icons.history),
                   label: const Text('Consulter mes contributions'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ConsentManagementScreen(authSession: widget.authSession),
+                    ),
+                  ),
+                  icon: const Icon(Icons.privacy_tip_outlined),
+                  label: const Text('Gérer mes autorisations'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
