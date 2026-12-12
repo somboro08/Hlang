@@ -34,6 +34,7 @@ type Unit struct {
 	SortOrder int `json:"sort_order"`
 	Version int `json:"version"`
 	PublishedAt time.Time `json:"published_at"`
+	Status string `json:"status"`
 }
 
 type Orthography struct {
@@ -76,7 +77,7 @@ func (r *Repository) ListUnits(ctx context.Context, languageCode, unitType, leve
 	rows, err := r.db.Query(ctx, `
 		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
 			title, summary, level, estimated_minutes, sections::text,
-			sort_order, version, published_at
+			sort_order, version, published_at, publication_status
 		FROM language_learning_units AS unit
 		WHERE unit.language_code = $1 AND unit.publication_status = 'published'
 			AND ($2 = '' OR unit.unit_type = $2)
@@ -113,7 +114,7 @@ func (r *Repository) GetUnit(ctx context.Context, languageCode, slug string) (Un
 	err := r.db.QueryRow(ctx, `
 		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
 			title, summary, level, estimated_minutes, sections::text,
-			sort_order, version, published_at
+			sort_order, version, published_at, publication_status
 		FROM language_learning_units
 		WHERE language_code = $1 AND slug = $2 AND publication_status = 'published'
 			AND (orthography_id IS NULL OR EXISTS (
@@ -211,7 +212,7 @@ func scanUnit(row scanner) (Unit, error) {
 	if err := row.Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type,
 		&unit.Title, &unit.Summary, &unit.Level, &unit.EstimatedMinutes,
-		&rawSections, &unit.SortOrder, &unit.Version, &unit.PublishedAt,
+		&rawSections, &unit.SortOrder, &unit.Version, &unit.PublishedAt, &unit.Status,
 	); err != nil { return Unit{}, err }
 	if orthographyID.Valid { unit.OrthographyID = &orthographyID.String }
 	if err := json.Unmarshal([]byte(rawSections), &unit.Sections); err != nil {
@@ -266,7 +267,7 @@ func (r *Repository) CreateDraft(ctx context.Context, authorID string, input Edi
 		input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder, authorID).Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
 		&unit.Summary, &unit.Level, &unit.EstimatedMinutes, &rawSections, &unit.SortOrder,
-		&unit.Version, &unit.PublishedAt)
+		&unit.Version, &unit.PublishedAt, &unit.Status)
 	if err != nil { return Unit{}, err }
 	if orthographyID.Valid { unit.OrthographyID = &orthographyID.String }
 	if err := json.Unmarshal([]byte(rawSections), &unit.Sections); err != nil { return Unit{}, err }
@@ -294,7 +295,7 @@ func (r *Repository) UpdateDraft(ctx context.Context, authorID, id string, input
 		input.Title, input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder).Scan(
 		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
 		&unit.Summary, &unit.Level, &unit.EstimatedMinutes, &rawSections, &unit.SortOrder,
-		&unit.Version, &unit.PublishedAt)
+		&unit.Version, &unit.PublishedAt, &unit.Status)
 	if errors.Is(err, pgx.ErrNoRows) { return Unit{}, ErrEditorialConflict }
 	if err != nil { return Unit{}, err }
 	if orthographyID.Valid { unit.OrthographyID = &orthographyID.String }
@@ -318,7 +319,7 @@ func (r *Repository) ListEditorial(ctx context.Context, userID string, reviewer 
 	query := `
 		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
 			title, summary, level, estimated_minutes, sections::text, sort_order,
-			version, COALESCE(published_at, created_at)
+			version, COALESCE(published_at, created_at), publication_status
 		FROM language_learning_units WHERE `+statusFilter+`
 		ORDER BY updated_at DESC, id DESC LIMIT 100
 	`
