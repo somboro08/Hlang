@@ -33,6 +33,8 @@ type MediaAssetInput struct {
 
 type MediaAsset struct {
 	ID string `json:"id"`
+	OwnerID *string `json:"owner_id,omitempty"`
+	SpeakerID *string `json:"speaker_id,omitempty"`
 	LinguisticItemID *string `json:"linguistic_item_id,omitempty"`
 	OralTraditionID *string `json:"oral_tradition_id,omitempty"`
 	MimeType string `json:"mime_type"`
@@ -340,4 +342,40 @@ func (r *Repository) RemoveMyMediaAsset(ctx context.Context, ownerID, assetID st
 		return "", ErrMediaAssetNotFound
 	}
 	return objectKey, err
+}
+
+
+func (r *Repository) ListMediaAssetReviewQueue(ctx context.Context, limit int) ([]MediaAsset, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT id::text, owner_id::text, speaker_id::text, linguistic_item_id::text,
+			oral_tradition_id::text, mime_type, file_size_bytes, source_type,
+			source_url, creator_name, license_code, rights_confirmed,
+			allowed_uses, visibility, status, created_at, upload_completed_at
+		FROM media_assets
+		WHERE status = 'pending_review'
+		ORDER BY created_at ASC, id ASC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]MediaAsset, 0)
+	for rows.Next() {
+		var item MediaAsset
+		if err := rows.Scan(
+			&item.ID, &item.OwnerID, &item.SpeakerID, &item.LinguisticItemID,
+			&item.OralTraditionID, &item.MimeType, &item.FileSizeBytes, &item.SourceType,
+			&item.SourceURL, &item.CreatorName, &item.LicenseCode, &item.RightsConfirmed,
+			&item.AllowedUses, &item.Visibility, &item.Status, &item.CreatedAt,
+			&item.UploadCompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
