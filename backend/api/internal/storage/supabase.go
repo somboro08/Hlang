@@ -72,6 +72,22 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
+func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, error) {
+	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.baseURL+path, nil)
+	if err != nil { return false, err }
+	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
+	req.Header.Set("apikey", s.serviceKey)
+	resp, err := s.client.Do(req)
+	if err != nil { return false, err }
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound { return false, nil }
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, fmt.Errorf("Supabase Storage object lookup failed (status %d)", resp.StatusCode)
+	}
+	return true, nil
+}
+
 func (s *Supabase) VerifyObject(ctx context.Context, objectKey string, expectedSize int64, expectedChecksum string) (bool, error) {
 	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+path, nil)
