@@ -156,7 +156,9 @@ class EditorialApi {
             _ => message,
           };
         }
-      } on Object {}
+      } on Object {
+        message = 'Le service éditorial a répondu avec le statut ${response.statusCode}.';
+      }
       throw EditorialApiException(message, statusCode: response.statusCode);
     }
     if (response.bodyBytes.isEmpty) return <String, dynamic>{};
