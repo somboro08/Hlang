@@ -209,7 +209,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
     final updatedText = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Corriger le segment \${index + 1}'),
+        title: Text('Corriger le segment ${index + 1}'),
         content: Form(
           key: formKey,
           child: FormField<String>(
@@ -225,7 +225,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '\${_format(segment['start_ms'] as int)} – \${_format(segment['end_ms'] as int)}',
+                  '${_format(segment['start_ms'] as int)} – ${_format(segment['end_ms'] as int)}',
                   style: Theme.of(dialogContext).textTheme.labelMedium,
                 ),
                 const SizedBox(height: 10),
