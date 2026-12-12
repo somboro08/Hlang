@@ -72,6 +72,11 @@ func (r *Repository) CreateAudioUpload(ctx context.Context, contributorID string
 	if err != nil { return AudioUpload{}, err }
 	defer tx.Rollback(ctx)
 
+	// Serialize retries that share the same client-generated idempotency key.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, input.UploadID); err != nil {
+		return AudioUpload{}, err
+	}
+
 	var existing AudioUpload
 	var existingSize int64
 	var existingDuration int
