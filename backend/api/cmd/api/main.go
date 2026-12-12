@@ -58,11 +58,14 @@ func main() {
 		if pool == nil { logger.Error("OIDC requires DATABASE_URL"); os.Exit(1) }
 	}
 	var audioStorage httpapi.AudioStorage
+	var imageStorage httpapi.ImageStorage
 	if cfg.SupabaseURL != "" {
 		audioStorage, err = storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.AudioBucket)
-		if err != nil { logger.Error("Supabase Storage initialization failed", "error", err); os.Exit(1) }
+		if err != nil { logger.Error("Supabase audio Storage initialization failed", "error", err); os.Exit(1) }
+		imageStorage, err = storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.ImageBucket)
+		if err != nil { logger.Error("Supabase image Storage initialization failed", "error", err); os.Exit(1) }
 	}
-	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStorage:audioStorage})
+	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStorage:audioStorage, ImageStorage:imageStorage})
 	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:15*time.Second, WriteTimeout:30*time.Second, IdleTimeout:60*time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
