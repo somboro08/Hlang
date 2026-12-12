@@ -17,6 +17,7 @@ type Config struct {
 	SupabaseURL string
 	SupabaseServiceRoleKey string
 	AudioBucket string
+	ImageBucket string
 }
 
 func Load() (Config, error) {
@@ -29,10 +30,12 @@ func Load() (Config, error) {
 		SupabaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/"),
 		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
 		AudioBucket: strings.TrimSpace(os.Getenv("HLANG_AUDIO_BUCKET")),
+		ImageBucket: strings.TrimSpace(os.Getenv("HLANG_IMAGE_BUCKET")),
 	}
 	if cfg.Port == "" { cfg.Port = "8080" }
 	if cfg.Environment == "" { cfg.Environment = "development" }
 	if cfg.AudioBucket == "" { cfg.AudioBucket = "hlang-audio" }
+	if cfg.ImageBucket == "" { cfg.ImageBucket = "hlang-images" }
 	port, err := strconv.Atoi(cfg.Port)
 	if err != nil || port < 1 || port > 65535 { return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535") }
 	if (cfg.OIDCIssuer == "") != (cfg.OIDCAudience == "") {
