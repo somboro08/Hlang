@@ -350,11 +350,36 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
   Future<void> _deleteRecording() async {
     final result = _result;
     if (result == null || _busy) return;
+
+    final alreadySubmitted = _uploadState == 'submitted';
+    if (alreadySubmitted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Supprimer la copie locale ?'),
+          content: const Text(
+            'Cette action supprime le fichier de ce téléphone. La contribution déjà transmise au corpus Hlang restera sur le serveur et continuera son parcours de validation.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Supprimer la copie'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
     setState(() => _busy = true);
     try {
       await _player.stop();
       await _service.delete(result);
-      await _clearDraftAudio();
+      await _clearDraftAudio(preserveSubmittedUpload: alreadySubmitted);
       if (!mounted) return;
       setState(() {
         _result = null;
@@ -362,6 +387,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
         _duration = Duration.zero;
         _elapsedSeconds = 0;
         _errorMessage = null;
+        if (!alreadySubmitted) _uploadState = null;
       });
     } catch (_) {
       if (!mounted) return;
@@ -372,7 +398,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     }
   }
 
-  Future<void> _clearDraftAudio() async {
+  Future<void> _clearDraftAudio({bool preserveSubmittedUpload = false}) async {
     await widget.draft.updateFields({
       'audioPath': '',
       'audioDurationMs': 0,
@@ -381,9 +407,11 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       'audioSampleRateHz': 0,
       'audioChannels': 0,
       'audioMimeType': '',
-      'audioUploadId': '',
-      'audioUploadState': '',
-      'audioContributionId': '',
+      if (!preserveSubmittedUpload) ...{
+        'audioUploadId': '',
+        'audioUploadState': '',
+        'audioContributionId': '',
+      },
     });
   }
 
@@ -507,7 +535,9 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
             OutlinedButton.icon(
               onPressed: _busy ? null : _deleteRecording,
               icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Supprimer et refaire'),
+              label: Text(_uploadState == 'submitted'
+                  ? 'Supprimer la copie locale'
+                  : 'Supprimer et refaire'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: HlangColors.blue,
                 side: const BorderSide(color: HlangColors.blue),
