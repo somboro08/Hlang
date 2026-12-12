@@ -241,6 +241,35 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
         _ => status,
       };
 
+  Future<void> _publishRecord(OralTraditionRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rendre ce contenu public ?'),
+        content: const Text(
+          'Le proverbe ou le chant pourra être consulté publiquement. Cette action exige que tu aies activé l’autorisation « Diffusion publique » dans tes autorisations.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Publier')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _api.setVisibility(record.id, 'public');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contenu rendu public.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
   Future<void> _removeMedia(MediaAssetRecord asset) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -323,6 +352,17 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
                   Text(record.speakerName!, style: Theme.of(context).textTheme.labelSmall),
               ],
             ),
+            if (own && record.publicationStatus == 'published' && record.visibility != 'public') ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _publishRecord(record),
+                  icon: const Icon(Icons.public),
+                  label: const Text('Rendre public'),
+                ),
+              ),
+            ],
             if (own) ...[
               for (final asset in _mediaAssets.where((item) => item.oralTraditionId == record.id)) ...[
                 const SizedBox(height: 8),
