@@ -259,35 +259,42 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
           sampleRateHz: recording.sampleRateHz,
           channels: recording.channels,
         );
-        try {
-          await _syncService.uploadAudioFile(
-            ticket: ticket,
-            file: File(recording.path),
-            sizeBytes: recording.sizeBytes,
-          );
+        if (ticket.alreadyUploaded) {
           await widget.draft.updateFields({
             'audioUploadState': 'uploaded',
             'audioContributionId': ticket.audioContributionId,
           });
-        } on Exception {
-          // The network may have dropped after Storage accepted the bytes.
-          // Ask Go to verify the object before attempting another transfer.
+        } else {
           try {
-            final completed = await _syncService.completeAudioUpload(uploadId);
+            await _syncService.uploadAudioFile(
+              ticket: ticket,
+              file: File(recording.path),
+              sizeBytes: recording.sizeBytes,
+            );
             await widget.draft.updateFields({
-              'audioUploadState': 'submitted',
-              'audioContributionId':
-                  completed['audio_contribution_id'] as String? ?? ticket.audioContributionId,
+              'audioUploadState': 'uploaded',
+              'audioContributionId': ticket.audioContributionId,
             });
-            if (mounted) {
-              setState(() => _uploadState = 'submitted');
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Enregistrement transmis à la validation communautaire.')),
-              );
-            }
-            return;
           } on Exception {
-            rethrow;
+            // The network may have dropped after Storage accepted the bytes.
+            // Ask Go to verify the object before attempting another transfer.
+            try {
+              final completed = await _syncService.completeAudioUpload(uploadId);
+              await widget.draft.updateFields({
+                'audioUploadState': 'submitted',
+                'audioContributionId':
+                    completed['audio_contribution_id'] as String? ?? ticket.audioContributionId,
+              });
+              if (mounted) {
+                setState(() => _uploadState = 'submitted');
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Enregistrement transmis à la validation communautaire.')),
+                );
+              }
+              return;
+            } on Exception {
+              rethrow;
+            }
           }
         }
       }
