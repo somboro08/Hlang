@@ -271,11 +271,6 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
       title: const Text('Espace éditorial'),
       actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh))],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _createDraft,
-      icon: const Icon(Icons.add),
-      label: const Text('Nouveau contenu'),
-    ),
     body: FutureBuilder<({List<EditorialUnit> units, bool queue})>(
       future: _future,
       builder: (context, snapshot) {
@@ -315,6 +310,14 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
               Text(data.queue
                   ? 'Examine les contenus soumis par les autres auteurs. Tu ne peux pas réviser tes propres contenus.'
                   : 'Crée tes leçons, conserve-les en brouillon et soumets-les à la vérification.'),
+              if (!data.queue) ...[
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: _createDraft,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Créer un contenu pédagogique'),
+                ),
+              ],
               const SizedBox(height: 14),
               if (data.units.isEmpty)
                 const Padding(
