@@ -54,13 +54,10 @@ jobs:
           HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         run: |
-          # Maven Central can temporarily throttle hosted runners (HTTP 429).
-          # Retry with backoff; do not change dependency versions for a transient registry outage.
+          # Keep the Flutter command on one shell line: a malformed continuation
+          # can make Dart interpret a literal backslash as an input file.
           for attempt in 1 2 3; do
-            if flutter build apk --debug \\
-              --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com \\
-              --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co \\
-              --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY="$HLANG_SUPABASE_PUBLISHABLE_KEY"; then
+            if flutter build apk --debug --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co "--dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY=${HLANG_SUPABASE_PUBLISHABLE_KEY}"; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -101,7 +98,4 @@ jobs:
         env:
           HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build ios --no-codesign \\
-            --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com \\
-            --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co \\
-            --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY="$HLANG_SUPABASE_PUBLISHABLE_KEY"
+          flutter build ios --no-codesign --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co "--dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY=${HLANG_SUPABASE_PUBLISHABLE_KEY}"
