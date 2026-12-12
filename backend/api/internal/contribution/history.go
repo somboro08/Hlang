@@ -15,6 +15,7 @@ type MyContribution struct {
 	ApproveVotes int16 `json:"approve_votes"`
 	RejectVotes int16 `json:"reject_votes"`
 	NeedsRevisionVotes int16 `json:"needs_revision_votes"`
+	ReviewFeedback string `json:"review_feedback"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -40,6 +41,7 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 			COALESCE(v.approve_votes, 0)::smallint,
 			COALESCE(v.reject_votes, 0)::smallint,
 			COALESCE(v.revision_votes, 0)::smallint,
+			COALESCE(v.revision_feedback, ''),
 			own.created_at
 		FROM own_contributions own
 		LEFT JOIN LATERAL (
@@ -51,7 +53,8 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 		LEFT JOIN LATERAL (
 			SELECT count(*) FILTER (WHERE decision = 'approve') AS approve_votes,
 				count(*) FILTER (WHERE decision = 'reject') AS reject_votes,
-				count(*) FILTER (WHERE decision = 'needs_revision') AS revision_votes
+				count(*) FILTER (WHERE decision = 'needs_revision') AS revision_votes,
+				string_agg(comment, E'\\n' ORDER BY created_at) FILTER (WHERE decision = 'needs_revision' AND NULLIF(btrim(comment), '') IS NOT NULL) AS revision_feedback
 			FROM review_votes rv WHERE rv.task_id = rt.id
 		) v ON true
 		ORDER BY own.created_at DESC, own.id DESC
@@ -64,7 +67,7 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 		var item MyContribution
 		if err := rows.Scan(&item.ID, &item.Kind, &item.SourceText, &item.ProposedText,
 			&item.Status, &item.ReviewStatus, &item.ApproveVotes, &item.RejectVotes,
-			&item.NeedsRevisionVotes, &item.CreatedAt); err != nil { return nil, err }
+			&item.NeedsRevisionVotes, &item.ReviewFeedback, &item.CreatedAt); err != nil { return nil, err }
 		result = append(result, item)
 	}
 	return result, rows.Err()
