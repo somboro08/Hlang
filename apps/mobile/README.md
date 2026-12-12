@@ -27,7 +27,7 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 - Capture audio locale en WAV PCM, mono, 16 kHz, durée de 0,5 à 120 secondes et taille maximale de 20 Mio. Contrôle du conteneur WAV, du format, de la durée et calcul SHA-256.
 - Lecture, reprise du brouillon et suppression de l'enregistrement local. Lors de la restauration, le fichier est contrôlé et son empreinte, sa taille et sa durée sont comparées aux métadonnées du brouillon.
 - Les fichiers audio restent dans le stockage privé de l'application. Continuum conserve uniquement leur chemin et leurs métadonnées, jamais les octets audio. Les chemins sont confinés au répertoire privé, y compris en présence de liens symboliques.
-- Consentement audio granulaire par finalité : écoute communautaire, recherche scientifique, entraînement de modèles IA et diffusion publique. Chaque choix est désactivé par défaut et sauvegardé indépendamment avec la version du texte de consentement et un horodatage local. Ces choix locaux ne constituent pas encore un enregistrement serveur du consentement.
+- Consentement audio granulaire par finalité : écoute communautaire, recherche scientifique, entraînement de modèles IA et diffusion publique. Chaque choix est désactivé par défaut, sauvegardé avec version et horodatage, puis synchronisé avec Go. Les changements hors ligne restent dans une file ordonnée Continuum et sont retentés à la réouverture de l’écran de contribution ou au prochain changement.
 - Permissions microphone déclarées dans Android et iOS avec une explication destinée à l'utilisateur.
 - Portail d'apprentissage : alphabet, orthographe, grammaire, vocabulaire et clavier.
 - Cache local des listes et fiches déjà consultées ; les données déjà synchronisées restent accessibles hors ligne.
@@ -45,3 +45,9 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 - Import documentaire et export de corpus versionnés.
 
 La compilation mobile et les tests doivent rester verts avant toute livraison. Les données de démonstration ne sont pas des données linguistiques validées.
+
+## Configuration Storage côté serveur
+
+Créer dans Supabase un bucket **privé** `hlang-audio-private`, avec une limite de 20 Mio et le type `audio/wav` autorisé. Sur Render, configurer `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `HLANG_AUDIO_BUCKET` sur le service Go. La clé service-role reste strictement côté serveur.
+
+Appliquer `database/migrations/007_audio_upload_pipeline.sql` après les migrations précédentes avant d'activer les routes audio.
