@@ -16,6 +16,7 @@ type Identity struct {
 	Email         string
 	EmailVerified bool
 	DisplayName   string
+	Roles         []string
 }
 
 type TokenVerifier interface {
@@ -90,7 +91,8 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		Subject:       token.Subject,
 		Email:         strings.TrimSpace(claims.Email),
 		EmailVerified: claims.EmailVerified && strings.TrimSpace(claims.Email) != "",
-		DisplayName:   strings.TrimSpace(claims.Name),\n\t\tRoles:         trustedRoles(claims.AppMetadata.Role, claims.AppMetadata.Roles),
+		DisplayName:   strings.TrimSpace(claims.Name),
+		Roles:         trustedRoles(claims.AppMetadata.Role, claims.AppMetadata.Roles),
 	}
 	if identity.DisplayName == "" {
 		identity.DisplayName = strings.TrimSpace(claims.UserMetadata.DisplayName)
