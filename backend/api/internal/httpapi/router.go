@@ -64,6 +64,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
 		mux.Handle("POST /v1/audio", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitAudio)))
+		mux.Handle("GET /v1/audio/{id}/playback", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.audioPlaybackURL)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -389,6 +390,54 @@ func (r *Router) submitAudio(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
+}
+
+
+func (r *Router) audioPlaybackURL(w http.ResponseWriter, req *http.Request) {
+	if r.db == nil || r.audioStore == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_unavailable"})
+		return
+	}
+	audioID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(audioID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_audio_id_required"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio playback profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_create_audio_link"})
+		return
+	}
+	objectKey, err := r.consents.AudioObjectForPlayback(ctx, profileResult.ID, audioID)
+	switch {
+	case errors.Is(err, contribution.ErrAudioNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_not_found"})
+		return
+	case errors.Is(err, contribution.ErrAudioPlaybackForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"audio_playback_forbidden"})
+		return
+	case err != nil:
+		r.logger.Error("authorize audio playback failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_create_audio_link"})
+		return
+	}
+	signedURL, err := r.audioStore.SignedURL(ctx, objectKey, 300)
+	if err != nil {
+		r.logger.Error("create signed audio URL failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_create_audio_link"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"signed_url":signedURL,"expires_in":300})
 }
 
 func (r *Router) listLanguages(w http.ResponseWriter, req *http.Request) {
