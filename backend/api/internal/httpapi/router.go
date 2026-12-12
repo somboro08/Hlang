@@ -67,6 +67,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/learning/units/{slug}", r.getLearningUnit)
 	mux.HandleFunc("GET /v1/learning/reference", r.getLearningReference)
 	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
+	if r.consents != nil {
+		mux.HandleFunc("GET /v1/oral-traditions", r.listPublicOralTraditions)
+	}
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
 		mux.Handle("PATCH /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMe)))
@@ -77,6 +80,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/editorial/units/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
 		mux.Handle("GET /v1/editorial/units/{id}/reviews", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
 		mux.Handle("GET /v1/me/export", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.exportMyData)))
+		mux.Handle("GET /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyOralTraditions)))
+		mux.Handle("POST /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyOralTradition)))
+		mux.Handle("POST /v1/me/oral-traditions/{id}/submit", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitMyOralTradition)))
+		mux.Handle("POST /v1/oral-traditions/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideOralTradition))))
 		mux.Handle("GET /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyPrivacyRequests)))
 		mux.Handle("POST /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyPrivacyRequest)))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
