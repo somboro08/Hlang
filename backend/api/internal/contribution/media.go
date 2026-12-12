@@ -253,7 +253,12 @@ func (r *Repository) MediaAssetDownloadMetadata(ctx context.Context, ownerID, as
 			AND (
 				owner_id = NULLIF($2, '')::uuid
 				OR (
+					visibility = 'community'
+					AND 'community' = ANY(allowed_uses)
+				)
+				OR (
 					visibility = 'public'
+					AND 'public_distribution' = ANY(allowed_uses)
 					AND (
 						speaker_id IS NULL
 						OR EXISTS (
