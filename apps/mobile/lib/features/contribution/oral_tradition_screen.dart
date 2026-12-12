@@ -145,6 +145,7 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
     );
     if (picked == null) return;
     final bytes = await picked.readAsBytes();
+    if (!mounted) return;
     if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -255,7 +256,7 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     try {
       await _api.setVisibility(record.id, 'public');
       if (!mounted) return;
@@ -282,7 +283,7 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     try {
       await _mediaApi.deleteAsset(asset.id);
       if (!mounted) return;
