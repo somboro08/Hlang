@@ -31,4 +31,4 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 
 ## À venir
 
-Configuration du fournisseur e-mail et de la clé de signature JWT asymétrique, vérification réelle du parcours Auth de bout en bout, envoi sécurisé des fichiers audio vers un stockage objet via l'API Go, file d'attente et synchronisation hors ligne, gestion du consentement par finalité, sélection dynamique de langue, validation communautaire, alignement texte-audio, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
+Configuration du fournisseur e-mail et de la clé de signature JWT asymétrique, vérification réelle du parcours Auth de bout en bout, envoi sécurisé des fichiers audio vers un stockage objet via l'API Go, synchronisation serveur du consentement, file d'attente et synchronisation hors ligne, sélection dynamique de langue, validation communautaire, alignement texte-audio, import documentaire et export de corpus. Les données de démonstration ne sont pas des données linguistiques validées.
