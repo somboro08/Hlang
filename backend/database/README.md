@@ -31,7 +31,7 @@ Les identifiants contributeur sont des UUID sans clé étrangère pour ne pas co
 
 La migration `003_initial_language_catalog.sql` ajoute les langues de départ Français (`fr`) et Bariba (`bba`), l'espace Français → Bariba et des catégories générales (agriculture, nature, vie quotidienne, expressions et savoirs). Elle ne crée aucun mot ou traduction fictive : le corpus lexical doit provenir de contributions documentées.
 
-L'ordre d'application est strict : `001_linguistic_core.sql`, puis `002_audio_review_alignment.sql`, puis `003_initial_language_catalog.sql`.
+L'ordre d'application est strict : `001_linguistic_core.sql` à `009_idempotent_lexical_contributions.sql`. Les migrations `004` à `008` ajoutent l'identité, RLS, l'unicité des locuteurs, le pipeline d'envoi audio et la sécurisation des fonctions SQL. La migration `009` ajoute `translations.client_request_id` et son index unique partiel pour rendre les soumissions lexicales idempotentes par contributeur.
 
 ## Exemple de parcours
 
@@ -40,6 +40,10 @@ L'ordre d'application est strict : `001_linguistic_core.sql`, puis `002_audio_re
 3. Ajouter autant de sens que nécessaire.
 4. Ajouter une ou plusieurs propositions Bariba, avec leur dialecte et leur orthographe quand ces informations sont connues.
 5. Ajouter des exemples français, Bariba, ou les deux.
+
+## Soumission lexicale depuis l'application
+
+L'API `POST /v1/contributions/lexical` crée en transaction une entrée source `unlisted`, une proposition de traduction `submitted`, un éventuel exemple bilingue, une tâche de revue à deux votes et un événement d'audit. L'entrée reste invisible dans le corpus public jusqu'à l'atteinte du quorum d'approbation ; un rejet la laisse non publiée. Le mobile conserve un UUID de requête dans le brouillon Continuum et l'API l'associe au contributeur pour qu'une répétition réseau ne crée pas une seconde contribution. L'application n'accède pas directement aux tables Supabase : toutes les écritures passent par l'API Go.
 6. Ajouter des variantes et des relations sans dupliquer l'entrée initiale.
 
 ## Limites assumées de cette première migration
@@ -48,4 +52,4 @@ Les contributions audio, profils de locuteurs et consentements, votes de revue, 
 
 ## Application
 
-La migration n'a pas été exécutée sur une base distante. Elle est versionnée dans le dépôt uniquement. Avant déploiement, il faudra définir les rôles, les politiques RLS, la stratégie de modération et les règles de conservation/consentement des médias.
+Les migrations `001` à `009` sont appliquées sur le projet Supabase Hlang. Les tables publiques conservent RLS activé sans politique d'accès direct pour les rôles `anon` et `authenticated` : l'application mobile doit passer par l'API Go, qui utilise sa connexion serveur. Ne pas ajouter de politiques RLS larges ni exposer la clé `service_role` au client. Les règles de modération, de conservation et de suppression des médias restent à compléter.
