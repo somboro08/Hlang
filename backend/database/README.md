@@ -31,7 +31,7 @@ Les identifiants contributeur sont des UUID sans clé étrangère pour ne pas co
 
 La migration `003_initial_language_catalog.sql` ajoute les langues de départ Français (`fr`) et Bariba (`bba`), l'espace Français → Bariba et des catégories générales (agriculture, nature, vie quotidienne, expressions et savoirs). Elle ne crée aucun mot ou traduction fictive : le corpus lexical doit provenir de contributions documentées.
 
-L'ordre d'application est strict : `001_linguistic_core.sql` à `009_idempotent_lexical_contributions.sql`. Les migrations `004` à `008` ajoutent l'identité, RLS, l'unicité des locuteurs, le pipeline d'envoi audio et la sécurisation des fonctions SQL. La migration `009` ajoute `translations.client_request_id` et son index unique partiel pour rendre les soumissions lexicales idempotentes par contributeur.
+L'ordre d'application est strict : `001_linguistic_core.sql` à `010_review_needs_revision_state.sql`. Les migrations `004` à `008` ajoutent l'identité, RLS, l'unicité des locuteurs, le pipeline d'envoi audio et la sécurisation des fonctions SQL. La migration `009` ajoute `translations.client_request_id` et son index unique partiel pour rendre les soumissions lexicales idempotentes par contributeur. La migration `010` ajoute l'état `needs_revision` aux tâches de revue afin de distinguer une demande de correction d'un rejet définitif.
 
 ## Exemple de parcours
 
@@ -44,6 +44,8 @@ L'ordre d'application est strict : `001_linguistic_core.sql` à `009_idempotent_
 ## Soumission lexicale depuis l'application
 
 L'API `POST /v1/contributions/lexical` crée en transaction une entrée source `unlisted`, une proposition de traduction `submitted`, un éventuel exemple bilingue, une tâche de revue à deux votes et un événement d'audit. L'entrée reste invisible dans le corpus public jusqu'à l'atteinte du quorum d'approbation ; un rejet la laisse non publiée. Le mobile conserve un UUID de requête dans le brouillon Continuum et l'API l'associe au contributeur pour qu'une répétition réseau ne crée pas une seconde contribution. L'application n'accède pas directement aux tables Supabase : toutes les écritures passent par l'API Go.
+
+La revue peut se conclure par `accepted`, `rejected` ou `needs_revision`. Une demande de correction exige un commentaire du réviseur. L'auteur retrouve ses contributions via `GET /v1/me/contributions`, consulte les retours et peut modifier uniquement sa propre traduction en attente de correction via `PATCH /v1/me/contributions/{id}/correction`. La correction et la création d'une nouvelle tâche de revue sont transactionnelles ; les votes et événements de la tâche précédente sont conservés.
 6. Ajouter des variantes et des relations sans dupliquer l'entrée initiale.
 
 ## Limites assumées de cette première migration
