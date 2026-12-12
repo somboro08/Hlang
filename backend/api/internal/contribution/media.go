@@ -379,3 +379,16 @@ func (r *Repository) ListMediaAssetReviewQueue(ctx context.Context, limit int) (
 	}
 	return items, rows.Err()
 }
+
+
+func (r *Repository) MediaAssetReviewDownloadMetadata(ctx context.Context, assetID string) (string, error) {
+	var objectKey string
+	err := r.db.QueryRow(ctx, `
+		SELECT object_key FROM media_assets
+		WHERE id = $1::uuid AND status = 'pending_review'
+	`, assetID).Scan(&objectKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrMediaAssetNotFound
+	}
+	return objectKey, err
+}
