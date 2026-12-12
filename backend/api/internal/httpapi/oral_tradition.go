@@ -29,6 +29,7 @@ type oralTraditionRequest struct {
 
 type oralTraditionDecisionRequest struct {
 	Decision string `json:"decision"`
+	Note string `json:"note"`
 }
 
 func (r *Router) listPublicOralTraditions(w http.ResponseWriter, req *http.Request) {
@@ -178,7 +179,7 @@ func (r *Router) decideOralTradition(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(req, 8*time.Second)
 	defer cancel()
-	err = r.consents.DecideOralTraditionRecord(ctx, profileResult.ID, recordID, strings.TrimSpace(body.Decision))
+	err = r.consents.DecideOralTraditionRecord(ctx, profileResult.ID, recordID, strings.TrimSpace(body.Decision), body.Note)
 	switch {
 	case errors.Is(err, contribution.ErrInvalidOralTradition):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_oral_tradition_decision"})
