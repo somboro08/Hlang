@@ -310,6 +310,31 @@ func (w *DeletionWorker) eraseApplicationData(ctx context.Context, accountID str
 		return err
 	}
 	statements := []string{
+		`DELETE FROM contribution_events
+			WHERE actor_id = $1::uuid
+				OR (entity_type = 'audio' AND entity_id IN (
+					SELECT id FROM audio_contributions
+					WHERE contributor_id = $1::uuid
+						OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
+				))
+				OR (entity_type = 'translation' AND entity_id IN (
+					SELECT id FROM translations WHERE contributor_id = $1::uuid
+				))
+				OR (entity_type = 'oral_tradition' AND entity_id IN (
+					SELECT id FROM oral_tradition_records
+					WHERE speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
+				))
+				OR (entity_type = 'media_asset' AND entity_id IN (
+					SELECT id FROM media_assets
+					WHERE owner_id = $1::uuid
+						OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
+				))
+				OR (entity_type = 'linguistic_relation_proposal' AND entity_id IN (
+					SELECT id FROM linguistic_relation_proposals WHERE created_by = $1::uuid
+				))
+				OR (entity_type = 'linguistic_relation' AND entity_id IN (
+					SELECT id FROM linguistic_relations WHERE created_by = $1::uuid
+				))`,
 		`DELETE FROM language_learning_reviews WHERE reviewer_id = $1::uuid`,
 		`DELETE FROM review_votes WHERE reviewer_id = $1::uuid`,
 		`DELETE FROM review_tasks WHERE contributor_id = $1::uuid`,
@@ -337,16 +362,6 @@ func (w *DeletionWorker) eraseApplicationData(ctx context.Context, accountID str
 			WHERE contributor_id = $1::uuid OR reviewed_by = $1::uuid`,
 		`UPDATE oral_tradition_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
 		`UPDATE media_asset_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
-		`DELETE FROM contribution_events
-			WHERE actor_id = $1::uuid
-				OR (entity_type = 'audio' AND entity_id IN (
-					SELECT id FROM audio_contributions
-					WHERE contributor_id = $1::uuid
-						OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
-				))
-				OR (entity_type = 'translation' AND entity_id IN (
-					SELECT id FROM translations WHERE contributor_id = $1::uuid
-				))`,
 		`DELETE FROM speaker_profiles WHERE user_id = $1::uuid`,
 		`UPDATE user_accounts SET status = 'deleted', updated_at = now() WHERE id = $1::uuid`,
 	}
