@@ -199,6 +199,81 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
     });
   }
 
+  Future<void> _editSegment(int index) async {
+    if (index < 0 || index >= _segments.length || _saving) return;
+    final segment = _segments[index];
+    final controller = TextEditingController(
+      text: segment['text'] as String? ?? '',
+    );
+    final formKey = GlobalKey<FormState>();
+    final updatedText = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Corriger le segment \${index + 1}'),
+        content: Form(
+          key: formKey,
+          child: FormField<String>(
+            initialValue: controller.text,
+            validator: (value) {
+              final text = value?.trim() ?? '';
+              if (text.isEmpty) return 'Saisis le texte entendu.';
+              if (text.length > 1000) return 'Le texte ne peut pas dépasser 1 000 caractères.';
+              return null;
+            },
+            builder: (field) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '\${_format(segment['start_ms'] as int)} – \${_format(segment['end_ms'] as int)}',
+                  style: Theme.of(dialogContext).textTheme.labelMedium,
+                ),
+                const SizedBox(height: 10),
+                LinguisticTextField(
+                  controller: controller,
+                  languageCode: widget.languageCode,
+                  repository: _learningRepository,
+                  minLines: 2,
+                  maxLines: 5,
+                  hintText: 'Texte prononcé',
+                  onChanged: field.didChange,
+                ),
+                if (field.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, top: 6),
+                    child: Text(
+                      field.errorText!,
+                      style: TextStyle(
+                        color: Theme.of(dialogContext).colorScheme.error,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.pop(dialogContext, controller.text.trim());
+              }
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updatedText == null || !mounted) return;
+    setState(() => _segments[index]['text'] = updatedText);
+  }
+
   Future<void> _save() async {
     if (_segments.isEmpty || _saving) return;
     final ordered = [..._segments]
@@ -345,15 +420,25 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
                             subtitle: Text(
                               '${_format(_segments[i]['start_ms'] as int)} – ${_format(_segments[i]['end_ms'] as int)}',
                             ),
-                            trailing: IconButton(
-                              tooltip: 'Supprimer le segment',
-                              onPressed: () => setState(() {
-                                _segments.removeAt(i);
-                                for (var j = 0; j < _segments.length; j++) {
-                                  _segments[j]['segment_index'] = j;
-                                }
-                              }),
-                              icon: const Icon(Icons.delete_outline),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Corriger le texte',
+                                  onPressed: _saving ? null : () => _editSegment(i),
+                                  icon: const Icon(Icons.edit_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'Supprimer le segment',
+                                  onPressed: _saving ? null : () => setState(() {
+                                    _segments.removeAt(i);
+                                    for (var j = 0; j < _segments.length; j++) {
+                                      _segments[j]['segment_index'] = j;
+                                    }
+                                  }),
+                                  icon: const Icon(Icons.delete_outline),
+                                ),
+                              ],
                             ),
                           ),
                         ),
