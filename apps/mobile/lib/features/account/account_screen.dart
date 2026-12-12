@@ -4,6 +4,7 @@ import '../../core/auth/auth_session_controller.dart';
 import 'contribution_history_screen.dart';
 import 'consent_management_screen.dart';
 import 'privacy_management_screen.dart';
+import 'password_recovery_screen.dart';
 import 'review_queue_screen.dart';
 import '../contribution/oral_tradition_screen.dart';
 import '../learn/editorial_workspace_screen.dart';
@@ -354,6 +355,21 @@ class _AccountScreenState extends State<AccountScreen> {
                         : 'Je n’ai pas encore de compte',
                   ),
                 ),
+                if (!_isSignUp) ...[
+                  TextButton(
+                    onPressed: auth.isBusy
+                        ? null
+                        : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => PasswordRecoveryScreen(
+                                  authSession: widget.authSession,
+                                  initialEmail: _emailController.text.trim(),
+                                ),
+                              ),
+                            ),
+                    child: const Text('Mot de passe oublié ?'),
+                  ),
+                ],
               ],
             ],
           );
