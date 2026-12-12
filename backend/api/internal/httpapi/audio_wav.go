@@ -1,25 +1,19 @@
 package httpapi
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash"
-	"crypto/sha256"
 	"io"
 	"mime/multipart"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"hlang/backend/api/internal/contribution"
 )
 
 const maxAudioUploadBytes = 12 * 1024 * 1024
-
-var checksumPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func inspectUploadedWAV(file multipart.File, size int64) (contribution.AudioMetadata, []byte, error) {
 	if size < 44 || size > maxAudioUploadBytes { return contribution.AudioMetadata{}, nil, errors.New("invalid_audio_file_size") }
@@ -69,4 +63,3 @@ func validAudioRequestFields(r *http.Request) (string, string, error) {
 	return itemID, translationID, nil
 }
 
-func unusedAudioHelpers(_ hash.Hash, _ *bytes.Buffer, _ *regexp.Regexp, _ = strconv.IntSize) {}
