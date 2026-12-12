@@ -160,6 +160,10 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     }
   }
 
+  String _slug(String value) => value.toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+
 
   Future<void> _editDraft(EditorialUnit item) async {
     final unit = item.unit;
@@ -167,11 +171,9 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     final slug = TextEditingController(text: unit.slug);
     final title = TextEditingController(text: unit.title);
     final summary = TextEditingController(text: unit.summary);
-    final sectionTitles = unit.sections
-        .map((section) => TextEditingController(text: section.title)).toList();
-    final sectionBodies = unit.sections
-        .map((section) => TextEditingController(text: section.body)).toList();
-    final sectionExamples = unit.sections.map((section) => section.examples).toList();
+    final sectionTitles = unit.sections.map((s) => TextEditingController(text: s.title)).toList();
+    final sectionBodies = unit.sections.map((s) => TextEditingController(text: s.body)).toList();
+    final sectionExamples = unit.sections.map((s) => s.examples).toList();
     if (sectionTitles.isEmpty) {
       sectionTitles.add(TextEditingController());
       sectionBodies.add(TextEditingController());
@@ -180,42 +182,31 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     final formKey = GlobalKey<FormState>();
     var type = unit.type;
     var level = unit.level;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Modifier le brouillon'),
-          content: SizedBox(
-            width: 480,
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextFormField(
-                      controller: language,
-                      decoration: const InputDecoration(labelText: 'Code de langue'),
-                      validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Code requis.' : null,
-                    ),
-                    TextFormField(
-                      controller: title,
-                      decoration: const InputDecoration(labelText: 'Titre'),
-                      onChanged: (value) {
-                        if (slug.text == unit.slug || slug.text.isEmpty) {
-                          slug.text = _slug(value);
-                        }
-                      },
-                      validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Titre trop court.' : null,
-                    ),
-                    TextFormField(
-                      controller: slug,
-                      decoration: const InputDecoration(labelText: 'Identifiant URL (slug)'),
-                      validator: (v) => RegExp(r'^[a-z0-9-]{2,80} => value.toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
-
-  Future<void> _submit(String id) async {
+    try {
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Modifier le brouillon'),
+            content: SizedBox(
+              width: 480,
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFormField(controller: language, decoration: const InputDecoration(labelText: 'Code de langue'), validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Code requis.' : null),
+                      TextFormField(
+                        controller: title,
+                        decoration: const InputDecoration(labelText: 'Titre'),
+                        onChanged: (v) { if (slug.text == unit.slug || slug.text.isEmpty) slug.text = _slug(v); },
+                        validator: (v) => (v?.trim().length ?? 0) < 2 ? 'Titre trop court.' : null,
+                      ),
+                      TextFormField(
+                        controller: slug,
+                        decoration: const InputDecoration(labelText: 'Slug'),
+                        validator: (v) => RegExp(r'^[a-z0-9-]{2,80}
     setState(() => _busyId = id);
     try {
       await _api.submit(id);
@@ -437,148 +428,99 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     ),
   );
 }
-).hasMatch(v?.trim() ?? '')
-                          ? null : 'Utilise a-z, 0-9 et des tirets.',
-                    ),
-                    TextFormField(
-                      controller: summary,
-                      maxLength: 500,
-                      decoration: const InputDecoration(labelText: 'Résumé'),
-                    ),
-                    DropdownButtonFormField<String>(
-                      value: type,
-                      decoration: const InputDecoration(labelText: 'Type de contenu'),
-                      items: const [
-                        DropdownMenuItem(value: 'alphabet', child: Text('Alphabet')),
-                        DropdownMenuItem(value: 'orthography', child: Text('Orthographe')),
-                        DropdownMenuItem(value: 'grammar', child: Text('Grammaire')),
-                        DropdownMenuItem(value: 'vocabulary', child: Text('Vocabulaire')),
-                        DropdownMenuItem(value: 'exercise', child: Text('Exercice')),
+).hasMatch(v?.trim() ?? '') ? null : 'Utilise a-z, 0-9 et des tirets.',
+                      ),
+                      TextFormField(controller: summary, maxLength: 500, decoration: const InputDecoration(labelText: 'Résumé')),
+                      DropdownButtonFormField<String>(
+                        value: type,
+                        decoration: const InputDecoration(labelText: 'Type'),
+                        items: const [
+                          DropdownMenuItem(value: 'alphabet', child: Text('Alphabet')),
+                          DropdownMenuItem(value: 'orthography', child: Text('Orthographe')),
+                          DropdownMenuItem(value: 'grammar', child: Text('Grammaire')),
+                          DropdownMenuItem(value: 'vocabulary', child: Text('Vocabulaire')),
+                          DropdownMenuItem(value: 'exercise', child: Text('Exercice')),
+                        ],
+                        onChanged: (v) { if (v != null) setDialogState(() => type = v); },
+                      ),
+                      DropdownButtonFormField<String>(
+                        value: level,
+                        decoration: const InputDecoration(labelText: 'Niveau'),
+                        items: const [
+                          DropdownMenuItem(value: 'beginner', child: Text('Débutant')),
+                          DropdownMenuItem(value: 'intermediate', child: Text('Intermédiaire')),
+                          DropdownMenuItem(value: 'advanced', child: Text('Avancé')),
+                        ],
+                        onChanged: (v) { if (v != null) setDialogState(() => level = v); },
+                      ),
+                      const SizedBox(height: 12),
+                      for (var i = 0; i < sectionTitles.length; i++) ...[
+                        Align(alignment: Alignment.centerLeft, child: Text('Section ${i + 1}', style: const TextStyle(fontWeight: FontWeight.bold))),
+                        TextFormField(controller: sectionTitles[i], decoration: const InputDecoration(labelText: 'Titre de section'), validator: (v) => (v?.trim().isEmpty ?? true) ? 'Titre requis.' : null),
+                        TextFormField(controller: sectionBodies[i], minLines: 3, maxLines: 6, decoration: const InputDecoration(labelText: 'Contenu'), validator: (v) => (v?.trim().isEmpty ?? true) ? 'Contenu requis.' : null),
+                        if (sectionTitles.length > 1)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => setDialogState(() {
+                                sectionTitles.removeAt(i).dispose();
+                                sectionBodies.removeAt(i).dispose();
+                                sectionExamples.removeAt(i);
+                              }),
+                              icon: const Icon(Icons.remove_circle_outline),
+                              label: const Text('Supprimer cette section'),
+                            ),
+                          ),
+                        const Divider(),
                       ],
-                      onChanged: (v) { if (v != null) setDialogState(() => type = v); },
-                    ),
-                    DropdownButtonFormField<String>(
-                      value: level,
-                      decoration: const InputDecoration(labelText: 'Niveau'),
-                      items: const [
-                        DropdownMenuItem(value: 'beginner', child: Text('Débutant')),
-                        DropdownMenuItem(value: 'intermediate', child: Text('Intermédiaire')),
-                        DropdownMenuItem(value: 'advanced', child: Text('Avancé')),
-                      ],
-                      onChanged: (v) { if (v != null) setDialogState(() => level = v); },
-                    ),
-                    const SizedBox(height: 12),
-                    for (var i = 0; i < sectionTitles.length; i++) ...[
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: Text('Section ${i + 1}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                      TextFormField(
-                        controller: sectionTitles[i],
-                        decoration: const InputDecoration(labelText: 'Titre de section'),
-                        validator: (v) => (v?.trim().isEmpty ?? true) ? 'Titre requis.' : null,
-                      ),
-                      TextFormField(
-                        controller: sectionBodies[i],
-                        minLines: 3,
-                        maxLines: 6,
-                        decoration: const InputDecoration(labelText: 'Contenu'),
-                        validator: (v) => (v?.trim().isEmpty ?? true) ? 'Contenu requis.' : null,
-                      ),
-                      if (sectionTitles.length > 1)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () => setDialogState(() {
-                              sectionTitles.removeAt(i).dispose();
-                              sectionBodies.removeAt(i).dispose();
-                              sectionExamples.removeAt(i);
-                            }),
-                            icon: const Icon(Icons.remove_circle_outline),
-                            label: const Text('Supprimer cette section'),
-                          ),
+                        child: TextButton.icon(
+                          onPressed: sectionTitles.length >= 40 ? null : () => setDialogState(() {
+                            sectionTitles.add(TextEditingController());
+                            sectionBodies.add(TextEditingController());
+                            sectionExamples.add(const []);
+                          }),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Ajouter une section'),
                         ),
-                      const Divider(),
-                    ],
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: sectionTitles.length >= 40 ? null : () => setDialogState(() {
-                          sectionTitles.add(TextEditingController());
-                          sectionBodies.add(TextEditingController());
-                          sectionExamples.add(const []);
-                        }),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Ajouter une section'),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+              FilledButton(onPressed: () { if (formKey.currentState?.validate() ?? false) Navigator.pop(dialogContext, true); }, child: const Text('Enregistrer')),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState?.validate() ?? false) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (result == true && mounted) {
+      );
+      if (result != true || !mounted) return;
       setState(() => _busyId = unit.id);
-      try {
-        final sections = <LearningSection>[
-          for (var i = 0; i < sectionTitles.length; i++)
-            LearningSection(
-              title: sectionTitles[i].text.trim(),
-              body: sectionBodies[i].text.trim(),
-              examples: sectionExamples[i],
-            ),
-        ];
-        await _api.updateDraft(
-          id: unit.id,
-          languageCode: language.text.trim(),
-          orthographyId: unit.orthographyId,
-          slug: slug.text.trim(),
-          type: type,
-          title: title.text.trim(),
-          summary: summary.text.trim(),
-          level: level,
-          estimatedMinutes: unit.estimatedMinutes,
-          sections: sections,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Brouillon mis à jour.')),
-          );
-          _reload();
-        }
-      } on Exception catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
-        }
-      } finally {
-        if (mounted) setState(() => _busyId = null);
+      final sections = <LearningSection>[
+        for (var i = 0; i < sectionTitles.length; i++)
+          LearningSection(title: sectionTitles[i].text.trim(), body: sectionBodies[i].text.trim(), examples: sectionExamples[i]),
+      ];
+      await _api.updateDraft(
+        id: unit.id, languageCode: language.text.trim(), orthographyId: unit.orthographyId,
+        slug: slug.text.trim(), type: type, title: title.text.trim(), summary: summary.text.trim(),
+        level: level, estimatedMinutes: unit.estimatedMinutes, sections: sections,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Brouillon mis à jour.')));
+        _reload();
       }
+    } on Exception catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+      language.dispose(); slug.dispose(); title.dispose(); summary.dispose();
+      for (final c in sectionTitles) { c.dispose(); }
+      for (final c in sectionBodies) { c.dispose(); }
     }
-    language.dispose();
-    slug.dispose();
-    title.dispose();
-    summary.dispose();
-    for (final controller in sectionTitles) { controller.dispose(); }
-    for (final controller in sectionBodies) { controller.dispose(); }
   }
-
-  String _slug(String value) => value.toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
 
   Future<void> _submit(String id) async {
     setState(() => _busyId = id);
