@@ -157,7 +157,7 @@ func (r *Repository) ListItemsPage(ctx context.Context, languageCode, query, cat
 			AND ($2 = '' OR i.text ILIKE '%' || $2 || '%'
 				OR COALESCE(i.description, '') ILIKE '%' || $2 || '%'
 				OR COALESCE(c.label, '') ILIKE '%' || $2 || '%')
-			AND ($3 = '' OR i.category_id = $3::uuid)
+			AND ($3 = '' OR i.category_id = NULLIF($3, '')::uuid)
 			AND ($4 = '' OR i.item_type = $4)
 			AND ($5::timestamptz IS NULL OR (i.created_at, i.id) < ($5::timestamptz, $6::uuid))
 		ORDER BY i.created_at DESC, i.id DESC
