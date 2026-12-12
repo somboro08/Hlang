@@ -57,10 +57,11 @@ void main() {
       expect(request.method, 'POST');
       expect(request.url.path, '/v1/audio');
       expect(request.headers['Authorization'], 'Bearer user-access-token');
-      expect(request, isA<http.MultipartRequest>());
-      final multipart = request as http.MultipartRequest;
-      expect(multipart.fields['item_id'], '00000000-0000-4000-8000-000000000001');
-      expect(multipart.files.single.filename, 'hlang_recording.wav');
+      expect(request.headers['content-type'], startsWith('multipart/form-data;'));
+      final body = String.fromCharCodes(request.bodyBytes);
+      expect(body, contains('name="item_id"'));
+      expect(body, contains('00000000-0000-4000-8000-000000000001'));
+      expect(body, contains('hlang_recording.wav'));
       sent = true;
       return http.Response(
         '{"id":"00000000-0000-4000-8000-000000000002","review_task_id":"00000000-0000-4000-8000-000000000003","status":"under_review","created_at":"2026-12-12T00:00:00Z"}',
