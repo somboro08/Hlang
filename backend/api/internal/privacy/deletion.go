@@ -37,7 +37,6 @@ type DeletionWorker struct {
 	audioBucket string
 	imageBucket string
 	logger *slog.Logger
-	httpClient *http.Client
 }
 
 type deletionJob struct {
