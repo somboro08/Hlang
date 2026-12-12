@@ -95,6 +95,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/me/media/images/{id}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeMyMediaAssetUpload)))
 		mux.Handle("DELETE /v1/me/media/images/{id}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.deleteMyMediaAsset)))
 		mux.Handle("GET /v1/me/media/images/{id}/url", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyMediaAssetURL)))
+		mux.Handle("GET /v1/media/images/{id}/url", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyMediaAssetURL)))
 		mux.Handle("POST /v1/media/images/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideMediaAsset))))
 		mux.Handle("GET /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyOralTraditions)))
 		mux.Handle("POST /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyOralTradition)))
