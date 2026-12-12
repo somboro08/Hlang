@@ -16,6 +16,8 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `GET /v1/reviews?limit=30`: authenticated review queue; the contributor's own tasks are excluded.
 - `POST /v1/reviews/{id}/votes`: submit one `approve`, `reject` or `needs_revision` vote. A reviewer cannot vote on their own work, and the database also enforces this invariant. Duplicate votes are rejected. When the configured approval/rejection threshold is reached, the task and target contribution are updated transactionally.
 - `POST /v1/translations`: submit a translation for a public corpus item. The API validates the item, active target language, optional dialect and orthography, then creates the submitted translation, a two-vote review task and an audit event in one transaction. Body fields: `item_id`, `language_code`, `text`, optional `dialect_id`, `orthography_id`, `confidence_note`.
+- `POST /v1/audio`: authenticated multipart upload. Include exactly one `item_id` or `translation_id` field and a `file` WAV part. The API revalidates canonical PCM WAV (mono, 16 kHz, 16-bit, 0.5–120 s, <=12 MiB), computes SHA-256 server-side, requires the speaker's latest `community_playback` consent to be granted, uploads to the private Supabase bucket, then transactionally creates the audio contribution, two-vote review task and audit event. If the database transaction fails, the uploaded object is deleted as compensation. The object key is never returned to the client.
+- `GET /v1/audio/{id}/playback`: authenticated short-lived signed playback URL (5 minutes). The owner can access their own recording; other users must be eligible to review an open task and the speaker's latest community-playback consent must still be granted. Responses are marked `Cache-Control: no-store`.
 
 ## Supabase Auth configuration
 
@@ -28,6 +30,9 @@ Hlang uses Supabase Auth as its identity provider. The current Flutter authentic
 | `DATABASE_URL` | unset | PostgreSQL connection URL for Hlang's application data |
 | `OIDC_ISSUER` | unset | Exact Supabase Auth issuer, e.g. `https://<project-ref>.supabase.co/auth/v1` |
 | `OIDC_AUDIENCE` | unset | `authenticated` for non-anonymous Supabase user access tokens |
+| `SUPABASE_URL` | unset | Supabase project URL; required to enable audio uploads |
+| `SUPABASE_SECRET_KEY` | unset | Server-only Supabase secret/service key used by the Go API for Storage REST calls; never expose to Flutter or logs |
+| `SUPABASE_AUDIO_BUCKET` | unset | Private Storage bucket name; Hlang uses `hlang-audio` |
 
 OIDC variables must be configured together. Authentication also requires `DATABASE_URL`. The API obtains public signing keys from `{OIDC_ISSUER}/.well-known/jwks.json`; it does not use a service-role/secret key to verify users. Verification checks the cryptographic signature, issuer, audience, expiration and not-before claims. It additionally requires `role=authenticated` and `is_anonymous=false`. A Supabase project using only legacy symmetric HS256 signing cannot be verified through public JWKS: configure an asymmetric signing key (ES256 or RS256) in Supabase before enabling this integration.
 
@@ -43,6 +48,7 @@ The API resolves identity using the stable `iss + sub` pair; e-mail is not an ac
    - `OIDC_ISSUER=https://<project-ref>.supabase.co/auth/v1`
    - `OIDC_AUDIENCE=authenticated`
    - `DATABASE_URL` to Hlang's server-side PostgreSQL connection string. The Go API checks at startup that the connected role has `BYPASSRLS`; the current schema has no client-facing RLS policies. Use the Supabase `postgres` database role (or a deliberately provisioned equivalent) and never expose this URL or password to Flutter.
+   - `SUPABASE_URL=https://<project-ref>.supabase.co`, `SUPABASE_SECRET_KEY` from the Supabase project API keys page, and `SUPABASE_AUDIO_BUCKET=hlang-audio`. The bucket must be private; the API sends the secret key only to the Supabase Storage API. Create the bucket with a 12 MiB object limit and `audio/wav` as the allowed MIME type.
 
 Use the Supabase **publishable** key in the Flutter client. Never ship a Supabase secret/service-role key in the app. The publishable key identifies the project; it is not a user credential. The user's access token is sent as the Bearer token. Keep the Supabase database service-role/secret key out of the mobile app and out of logs.
 
@@ -66,7 +72,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` must be applied before enabling the new consent endpoints; it enforces one speaker profile per authenticated Hlang account. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` adds a database-level partial unique index ensuring one speaker profile per authenticated Hlang account. The API also serializes profile creation with account-scoped PostgreSQL advisory locks, so consent and audio submission do not depend on that migration being applied first; apply it through the reviewed migration process to enforce the invariant for any other database writer. Migration `007_private_audio_storage_bucket.sql` idempotently provisions the private `hlang-audio` bucket; that bucket is already created and verified in the current project. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
@@ -83,6 +89,6 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, additional contribution types, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Translation submission and community review voting are implemented. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
+The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, mobile contribution-screen wiring for choosing an existing corpus item and sending the resulting recording, additional contribution types, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. The Go API supports private Supabase Storage upload, consent-gated review-task creation and short-lived reviewer playback links. A Flutter authenticated upload client is also available. Translation submission and community review voting are implemented. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
 
 The current service is a tested foundation, not a complete production deployment.

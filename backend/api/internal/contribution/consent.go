@@ -63,18 +63,23 @@ func (r *Repository) SetConsent(ctx context.Context, userID, purpose, status, ve
 	if err != nil { return Consent{}, err }
 	defer tx.Rollback(ctx)
 
+	// Use the same account-scoped advisory lock as audio submission. This
+	// keeps concurrent profile creation deterministic even before migration 006
+	// installs the database-level partial unique index.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, userID); err != nil {
+		return Consent{}, err
+	}
 	var speakerID string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO speaker_profiles (user_id)
-		VALUES ($1::uuid)
-		ON CONFLICT (user_id) WHERE user_id IS NOT NULL
-		DO UPDATE SET user_id = EXCLUDED.user_id
-		RETURNING id::text
+		SELECT id::text FROM speaker_profiles
+		WHERE user_id = $1::uuid
+		ORDER BY created_at, id
+		LIMIT 1 FOR UPDATE
 	`, userID).Scan(&speakerID)
+	if err == pgx.ErrNoRows {
+		err = tx.QueryRow(ctx, `INSERT INTO speaker_profiles (user_id) VALUES ($1::uuid) RETURNING id::text`, userID).Scan(&speakerID)
+	}
 	if err != nil { return Consent{}, err }
-
-	// Serialize changes per speaker so concurrent consent updates cannot race.
-	if _, err = tx.Exec(ctx, `SELECT id FROM speaker_profiles WHERE id = $1::uuid FOR UPDATE`, speakerID); err != nil { return Consent{}, err }
 
 	var result Consent
 	err = tx.QueryRow(ctx, `

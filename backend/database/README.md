@@ -11,7 +11,7 @@ Cette tranche introduit le noyau relationnel du corpus. Elle est indépendante d
 - Les variantes et relations sont des tables séparées. Un mot peut ainsi être relié à plusieurs objets, concepts, synonymes, contextes ou formes régionales.
 - Les catégories sont hiérarchiques et extensibles.
 - Les références de sources portent les informations de provenance et de droits. Un contenu dont les droits sont inconnus ne doit pas être considéré comme librement réutilisable.
-- Les métadonnées vivent dans PostgreSQL. Les fichiers audio et images seront stockés dans un stockage objet ; la base conservera leurs clés et métadonnées dans une migration dédiée.
+- Les métadonnées vivent dans PostgreSQL. Les fichiers audio sont stockés dans le bucket Supabase Storage privé `hlang-audio` ; la base conserve uniquement leurs clés et métadonnées.
 
 ## Schéma
 
@@ -31,7 +31,7 @@ Les identifiants contributeur sont des UUID sans clé étrangère pour ne pas co
 
 La migration `003_initial_language_catalog.sql` ajoute les langues de départ Français (`fr`) et Bariba (`bba`), l'espace Français → Bariba et des catégories générales (agriculture, nature, vie quotidienne, expressions et savoirs). Elle ne crée aucun mot ou traduction fictive : le corpus lexical doit provenir de contributions documentées.
 
-L'ordre d'application est strict : `001_linguistic_core.sql`, puis `002_audio_review_alignment.sql`, puis `003_initial_language_catalog.sql`.
+L'ordre d'application est strict : `001_linguistic_core.sql`, `002_audio_review_alignment.sql`, `003_initial_language_catalog.sql`, `004_user_identity_profiles.sql`, `005_enable_public_schema_rls.sql`, `006_speaker_identity_uniqueness.sql`, puis `007_private_audio_storage_bucket.sql`.
 
 ## Exemple de parcours
 
@@ -44,8 +44,8 @@ L'ordre d'application est strict : `001_linguistic_core.sql`, puis `002_audio_re
 
 ## Limites assumées de cette première migration
 
-Les contributions audio, profils de locuteurs et consentements, votes de revue, tâches de validation, alignements temporels, segmentation de documents et versions exportables du corpus ne sont pas encore créés. Ils feront l'objet de migrations séparées afin de conserver un historique lisible et des règles métier testables.
+Les migrations `002` et suivantes créent les contributions audio, profils de locuteurs et consentements, votes de revue, tâches de validation, alignements temporels et événements d'audit. Le stockage binaire reste hors PostgreSQL. La génération des datasets versionnés et l'export ML restent à implémenter.
 
 ## Application
 
-La migration n'a pas été exécutée sur une base distante. Elle est versionnée dans le dépôt uniquement. Avant déploiement, il faudra définir les rôles, les politiques RLS, la stratégie de modération et les règles de conservation/consentement des médias.
+Sur le projet Supabase Hlang, les migrations `001` à `005` ont déjà été appliquées. La migration `006` est versionnée mais reste à appliquer ; `007` provisionne de façon idempotente le bucket privé `hlang-audio`, qui a déjà été créé et vérifié sur le projet distant. Les écritures sur les tables applicatives passent par l'API Go ; le bucket n'est pas public et aucun secret Storage n'est embarqué dans Flutter.

@@ -55,7 +55,7 @@ func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, lim
 			rt.due_at
 		FROM review_tasks rt
 		LEFT JOIN audio_contributions ac ON ac.id = rt.audio_contribution_id
-		LEFT JOIN translations tr ON tr.id = rt.translation_id
+		LEFT JOIN translations tr ON tr.id = COALESCE(ac.translation_id, rt.translation_id)
 		LEFT JOIN linguistic_items li ON li.id = COALESCE(ac.item_id, tr.item_id)
 		WHERE rt.status IN ('open', 'in_progress')
 			AND rt.contributor_id <> $1::uuid
