@@ -63,7 +63,6 @@ func (s *Supabase) request(ctx context.Context, method, key, contentType string,
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil { return err }
 	req.Header.Set("apikey", s.secret)
-	req.Header.Set("Authorization", "Bearer "+s.secret)
 	if contentType != "" { req.Header.Set("Content-Type", contentType) }
 	if method == http.MethodPost { req.Header.Set("x-upsert", "false") }
 	resp, err := s.client.Do(req)
