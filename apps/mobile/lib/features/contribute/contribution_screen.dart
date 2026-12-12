@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import '../../core/language/language_workspace.dart';
+import '../../core/api/learning_api.dart';
+import '../../core/api/learning_repository.dart';
 import '../../core/contribution/contribution_sync_service.dart';
 import 'audio_capture_panel.dart';
 import 'linguistic_text_field.dart';
@@ -32,12 +34,14 @@ class _ContributionScreenState extends State<ContributionScreen> {
   bool _consentModelTraining = false;
   bool _consentPublicDistribution = false;
   late final ContributionSyncService _syncService;
+  late final LearningRepository _learningRepository;
   bool _syncingConsents = false;
 
   @override
   void initState() {
     super.initState();
     _syncService = ContributionSyncService();
+    _learningRepository = LearningRepository(api: LearningApi());
     final values = widget.draft.values;
     _source = TextEditingController(text: values['sourceText'] as String? ?? '');
     _target = TextEditingController(text: values['targetText'] as String? ?? '');
@@ -59,6 +63,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _exampleSource.dispose();
     _exampleTarget.dispose();
     unawaited(_syncService.close());
+    _learningRepository.close();
     super.dispose();
   }
 
@@ -408,7 +413,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
           const SizedBox(height: 22),
           _FieldLabel(number: '02', title: 'Ta proposition en ${workspace.target.name}', subtitle: 'Écris la forme que tu connais. Une variante est toujours la bienvenue.'),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _target, languageCode: workspace.target.code, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
+          LinguisticTextField(controller: _target, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
           const SizedBox(height: 22),
           const _FieldLabel(number: '03', title: 'Le contexte', subtitle: 'Dans quelle situation utilise-t-on ce mot ?'),
           const SizedBox(height: 10),
@@ -418,7 +423,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
           const SizedBox(height: 10),
           TextField(controller: _exampleSource, onChanged: (value) => unawaited(_update('exampleSource', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.source.name} (facultatif)')),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _exampleTarget, languageCode: workspace.target.code, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
+          LinguisticTextField(controller: _exampleTarget, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
           const SizedBox(height: 22),
           SizedBox(
             width: double.infinity,
