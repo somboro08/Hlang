@@ -123,7 +123,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Cette action est irréversible. Tes données de profil, tes fichiers audio et images personnels et tes contributions individuelles seront supprimés. Les entrées lexicales déjà partagées seront conservées sans attribution personnelle.',
+                  'Cette action est irréversible. Ton profil, tes fichiers audio et images personnels, tes votes et tes contributions non conservées dans le corpus seront supprimés. Les entrées lexicales et unités pédagogiques conservées pour le corpus resteront sans attribution personnelle.',
                 ),
                 const SizedBox(height: 16),
                 TextField(
