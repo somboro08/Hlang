@@ -47,6 +47,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String? _nextCursor;
   bool _hasMore = false;
   bool _loadingMore = false;
+  int _queryGeneration = 0;
   final List<CorpusItem> _additionalItems = [];
   Timer? _searchDebounce;
 
@@ -79,6 +80,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   Future<CorpusPageLoadResult> _loadItems() async {
+    final generation = ++_queryGeneration;
     final result = await _repository.listItemsPage(
       languageCode: _selectedLanguageCode,
       query: _controller.text,
@@ -86,8 +88,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
       type: _selectedType,
       limit: 30,
     );
-    _nextCursor = result.page.nextCursor;
-    _hasMore = result.page.hasMore;
+    if (mounted && generation == _queryGeneration) {
+      _nextCursor = result.page.nextCursor;
+      _hasMore = result.page.hasMore;
+    }
     return result;
   }
 
@@ -95,12 +99,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _additionalItems.clear();
     _nextCursor = null;
     _hasMore = false;
+    _loadingMore = false;
     setState(() => _itemsFuture = _loadItems());
   }
 
   Future<void> _loadMore() async {
     final cursor = _nextCursor;
     if (cursor == null || !_hasMore || _loadingMore) return;
+    final generation = _queryGeneration;
     setState(() => _loadingMore = true);
     try {
       final result = await _repository.listItemsPage(
@@ -111,7 +117,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         cursor: cursor,
         limit: 30,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _queryGeneration) return;
       setState(() {
         _additionalItems.addAll(result.page.items);
         _nextCursor = result.page.nextCursor;
@@ -123,7 +129,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
         SnackBar(content: Text('Impossible de charger la suite : $error')),
       );
     } finally {
-      if (mounted) setState(() => _loadingMore = false);
+      if (mounted && generation == _queryGeneration) {
+        setState(() => _loadingMore = false);
+      }
     }
   }
 
