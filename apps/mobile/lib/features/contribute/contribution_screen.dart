@@ -24,6 +24,8 @@ class _ContributionScreenState extends State<ContributionScreen> {
   late final TextEditingController _exampleSource;
   late final TextEditingController _exampleTarget;
   bool _saving = false;
+  bool _submitting = false;
+  bool _submitted = false;
   bool _consentCommunityPlayback = false;
   bool _consentResearch = false;
   bool _consentModelTraining = false;
@@ -295,6 +297,68 @@ class _ContributionScreenState extends State<ContributionScreen> {
     );
   }
 
+  Future<void> _submitContribution() async {
+    if (_submitting || _submitted) return;
+    final sourceText = _source.text.trim();
+    final targetText = _target.text.trim();
+    if (sourceText.isEmpty || targetText.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Renseigne le mot source et sa proposition dans la langue cible.')),
+      );
+      return;
+    }
+    if (_exampleSource.text.trim().isEmpty != _exampleTarget.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pour ajouter un exemple, renseigne les deux phrases.')),
+      );
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      var requestId = widget.draft.values['lexicalSubmissionRequestId'] as String?;
+      if (requestId == null || requestId.isEmpty) {
+        requestId = ContributionSyncService.newUploadId();
+        await widget.draft.updateField('lexicalSubmissionRequestId', requestId);
+      }
+      await widget.draft.updateFields({
+        'sourceText': sourceText,
+        'targetText': targetText,
+        'context': _context.text,
+        'exampleSource': _exampleSource.text,
+        'exampleTarget': _exampleTarget.text,
+      });
+      final workspace = LanguageWorkspace.initial;
+      final result = await _syncService.submitLexicalContribution(
+        requestId: requestId,
+        sourceLanguageCode: workspace.source.code,
+        targetLanguageCode: workspace.target.code,
+        sourceText: sourceText,
+        targetText: targetText,
+        contextNote: _context.text,
+        exampleSource: _exampleSource.text,
+        exampleTarget: _exampleTarget.text,
+      );
+      if (!mounted) return;
+      setState(() => _submitted = true);
+      final reused = result['reused'] == true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(reused
+            ? 'Cette contribution avait déjà été reçue. Aucun doublon créé.'
+            : 'Contribution envoyée. Elle attend maintenant la vérification de la communauté.')),
+      );
+    } on ContributionSyncException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La contribution n’a pas pu être envoyée. Ton brouillon est conservé.')),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Future<void> _saveNow() async {
     setState(() => _saving = true);
     try {
@@ -355,6 +419,23 @@ class _ContributionScreenState extends State<ContributionScreen> {
           const SizedBox(height: 10),
           TextField(controller: _exampleTarget, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.target.name} (facultatif)')),
           const SizedBox(height: 22),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: (_submitting || _submitted) ? null : _submitContribution,
+              icon: _submitting
+                  ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : Icon(_submitted ? Iconsax.tick_circle : Iconsax.send_2),
+              label: Text(_submitting ? 'Envoi en cours…' : _submitted ? 'Contribution envoyée' : 'Envoyer à la communauté'),
+              style: FilledButton.styleFrom(
+                backgroundColor: HlangColors.blue,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(54),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _saving ? null : _saveNow,
             icon: _saving ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Iconsax.save_2),
