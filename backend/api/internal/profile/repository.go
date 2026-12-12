@@ -76,3 +76,52 @@ func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
+
+
+// UpdateInput contains the editable, non-identity profile fields.
+type UpdateInput struct {
+	DisplayName string
+	Bio string
+	PreferredLocale string
+}
+
+// Update changes only the authenticated user's own profile.
+func (r *Repository) Update(ctx context.Context, userID string, input UpdateInput) (Profile, error) {
+	input.DisplayName = strings.TrimSpace(input.DisplayName)
+	input.Bio = strings.TrimSpace(input.Bio)
+	input.PreferredLocale = strings.TrimSpace(input.PreferredLocale)
+	if userID == "" || len(input.DisplayName) < 1 || len(input.DisplayName) > 80 ||
+		len(input.Bio) > 500 || !validLocale(input.PreferredLocale) {
+		return Profile{}, errors.New("invalid profile update")
+	}
+	var bio *string
+	if input.Bio != "" { bio = &input.Bio }
+	var result Profile
+	err := r.db.QueryRow(ctx, `
+		UPDATE user_profiles
+		SET display_name = $2, bio = $3, preferred_locale = $4
+		WHERE user_id = $1::uuid
+		RETURNING user_id::text, display_name, bio, avatar_url, preferred_locale, created_at
+	`, userID, input.DisplayName, bio, input.PreferredLocale).Scan(
+		&result.ID, &result.DisplayName, &result.Bio, &result.AvatarURL,
+		&result.PreferredLocale, &result.CreatedAt,
+	)
+	if err != nil { return Profile{}, err }
+	return result, nil
+}
+
+func validLocale(locale string) bool {
+	if len(locale) < 2 || len(locale) > 24 { return false }
+	parts := strings.Split(locale, "-")
+	if len(parts[0]) < 2 || len(parts[0]) > 3 { return false }
+	for _, part := range parts {
+		if len(part) < 2 || len(part) > 8 { return false }
+		for _, char := range part {
+			if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9')) { return false }
+		}
+	}
+	for _, char := range parts[0] {
+		if char < 'a' || char > 'z' { return false }
+	}
+	return true
+}
