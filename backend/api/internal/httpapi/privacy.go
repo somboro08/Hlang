@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hlang/backend/api/internal/auth"
 	"github.com/jackc/pgx/v5"
 
 )
@@ -113,6 +114,99 @@ func (r *Router) createMyPrivacyRequest(w http.ResponseWriter, req *http.Request
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"id": id, "request_type": body.RequestType, "status": status, "requested_at": requestedAt,
+	})
+}
+
+type accountDeletionConfirmationPayload struct {
+	Confirmation string `json:"confirmation"`
+}
+
+func (r *Router) confirmMyAccountDeletion(w http.ResponseWriter, req *http.Request) {
+	req.Body = http.MaxBytesReader(w, req.Body, 1024)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body accountDeletionConfirmationPayload
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_deletion_confirmation"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_deletion_confirmation"})
+		return
+	}
+	if strings.TrimSpace(body.Confirmation) != "SUPPRIMER" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "deletion_confirmation_phrase_mismatch"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	if !auth.HasRecentAuthentication(identity.AuthTime, time.Now(), 5*time.Minute) {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]string{"error": "recent_reauthentication_required"})
+		return
+	}
+	requestID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(requestID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_privacy_request_id_required"})
+		return
+	}
+	profileResult, err := r.authenticatedProfile(req)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	ctx, cancel := contextWithTimeout(req, 5*time.Second)
+	defer cancel()
+
+	var status string
+	var requestedAt time.Time
+	err = r.db.QueryRow(ctx, `
+		UPDATE privacy_requests
+		SET status = 'processing',
+			processing_started_at = NULL,
+			attempt_count = 0,
+			last_error = NULL,
+			completed_at = NULL,
+			completion_note = NULL
+		WHERE id = $1::uuid
+			AND user_id = $2::uuid
+			AND request_type = 'deletion'
+			AND status = 'requested'
+		RETURNING status, requested_at
+	`, requestID, profileResult.ID).Scan(&status, &requestedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var existingStatus string
+		err = r.db.QueryRow(ctx, `
+			SELECT status FROM privacy_requests
+			WHERE id = $1::uuid AND user_id = $2::uuid AND request_type = 'deletion'
+		`, requestID, profileResult.ID).Scan(&existingStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "deletion_request_not_found"})
+			return
+		}
+		if err != nil {
+			r.logger.Error("read existing deletion request failed", "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+			return
+		}
+		if existingStatus != "processing" {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "deletion_request_not_confirmable"})
+			return
+		}
+		status = existingStatus
+	} else if err != nil {
+		r.logger.Error("confirm account deletion failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"id": requestID,
+		"request_type": "deletion",
+		"status": status,
+		"requested_at": requestedAt,
 	})
 }
 
