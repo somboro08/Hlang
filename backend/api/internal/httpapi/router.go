@@ -16,6 +16,7 @@ import (
 
 	"hlang/backend/api/internal/auth"
 	"hlang/backend/api/internal/corpus"
+	"hlang/backend/api/internal/learning"
 	"hlang/backend/api/internal/contribution"
 	"hlang/backend/api/internal/profile"
 )
@@ -37,6 +38,7 @@ type Router struct {
 	logger *slog.Logger
 	db *pgxpool.Pool
 	corpus *corpus.Repository
+	learning *learning.Repository
 	profiles *profile.Repository
 	consents *contribution.Repository
 	verifier auth.TokenVerifier
@@ -49,6 +51,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage}
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
+		r.learning = learning.NewRepository(deps.DB)
 		r.profiles = profile.NewRepository(deps.DB)
 		r.consents = contribution.NewRepository(deps.DB)
 	}
@@ -60,6 +63,9 @@ func NewRouter(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/items", r.listItems)
 	mux.HandleFunc("GET /v1/items/page", r.listItemsPage)
 	mux.HandleFunc("GET /v1/categories", r.listCategories)
+	mux.HandleFunc("GET /v1/learning/units", r.listLearningUnits)
+	mux.HandleFunc("GET /v1/learning/units/{slug}", r.getLearningUnit)
+	mux.HandleFunc("GET /v1/learning/reference", r.getLearningReference)
 	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
@@ -1031,6 +1037,108 @@ func (r *Router) listItems(w http.ResponseWriter, req *http.Request) {
 	items, err := r.corpus.ListItems(ctx, languageCode, query, limit)
 	if err != nil { r.logger.Error("list corpus items failed", "error", err, "language_code", languageCode); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_items"}); return }
 	writeJSON(w, http.StatusOK, items)
+}
+
+
+func (r *Router) listLearningUnits(w http.ResponseWriter, req *http.Request) {
+	if r.learning == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"})
+		return
+	}
+	values := req.URL.Query()
+	languageCode := strings.TrimSpace(values.Get("language_code"))
+	unitType := strings.TrimSpace(values.Get("type"))
+	level := strings.TrimSpace(values.Get("level"))
+	if !validLanguageCode(languageCode) || !validLearningUnitType(unitType) || !validLearningLevel(level) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_learning_filters"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	units, err := r.learning.ListUnits(ctx, languageCode, unitType, level)
+	if err != nil {
+		r.logger.Error("list published learning units failed", "error", err, "language_code", languageCode)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_list_learning_units"})
+		return
+	}
+	writeJSON(w, http.StatusOK, units)
+}
+
+func (r *Router) getLearningUnit(w http.ResponseWriter, req *http.Request) {
+	if r.learning == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"})
+		return
+	}
+	languageCode := strings.TrimSpace(req.URL.Query().Get("language_code"))
+	slug := strings.TrimSpace(req.PathValue("slug"))
+	if !validLanguageCode(languageCode) || !validLearningSlug(slug) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_learning_resource"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	unit, err := r.learning.GetUnit(ctx, languageCode, slug)
+	if errors.Is(err, learning.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"learning_resource_not_found"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("get published learning unit failed", "error", err, "language_code", languageCode, "slug", slug)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_learning_unit"})
+		return
+	}
+	writeJSON(w, http.StatusOK, unit)
+}
+
+func (r *Router) getLearningReference(w http.ResponseWriter, req *http.Request) {
+	if r.learning == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"database_unavailable"})
+		return
+	}
+	languageCode := strings.TrimSpace(req.URL.Query().Get("language_code"))
+	if !validLanguageCode(languageCode) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_language_code_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	reference, err := r.learning.GetReference(ctx, languageCode)
+	if err != nil {
+		r.logger.Error("get published language reference failed", "error", err, "language_code", languageCode)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_language_reference"})
+		return
+	}
+	writeJSON(w, http.StatusOK, reference)
+}
+
+func validLearningUnitType(value string) bool {
+	if value == "" { return true }
+	switch value {
+	case "alphabet", "orthography", "grammar", "vocabulary", "exercise":
+		return true
+	default:
+		return false
+	}
+}
+
+func validLearningLevel(value string) bool {
+	if value == "" { return true }
+	switch value {
+	case "beginner", "intermediate", "advanced":
+		return true
+	default:
+		return false
+	}
+}
+
+func validLearningSlug(value string) bool {
+	if len(value) < 2 || len(value) > 100 { return false }
+	for _, char := range value {
+		if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Router) listCategories(w http.ResponseWriter, req *http.Request) {
