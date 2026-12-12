@@ -96,7 +96,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
 
   Future<void> _decideOral(OralTraditionRecord record, bool approve) async {
     final note = await _reviewNote(record.title, approve ? 'Valider' : 'Refuser');
-    if (note == null) return;
+    if (note == null || !mounted) return;
     setState(() => _busyId = record.id);
     try {
       await _api.decideOral(record.id, approve: approve, note: note);
@@ -114,7 +114,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
 
   Future<void> _decideImage(MediaAssetRecord asset, bool approve) async {
     final note = await _reviewNote('Image ${asset.id}', approve ? 'Valider' : 'Refuser');
-    if (note == null) return;
+    if (note == null || !mounted) return;
     setState(() => _busyId = asset.id);
     try {
       await _api.decideImage(asset.id, approve: approve, note: note);
