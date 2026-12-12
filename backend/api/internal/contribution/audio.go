@@ -100,6 +100,15 @@ func (r *Repository) CreateAudioUpload(ctx context.Context, contributorID string
 			existingContext != input.ContextNote {
 			return AudioUpload{}, ErrAudioUploadConflict
 		}
+		if existing.Status == "pending_upload" {
+			if _, err := tx.Exec(ctx, `
+				UPDATE audio_contributions
+				SET upload_expires_at = now() + interval '2 hours'
+				WHERE id = $1::uuid
+			`, existing.ID); err != nil {
+				return AudioUpload{}, err
+			}
+		}
 		if err := tx.Commit(ctx); err != nil { return AudioUpload{}, err }
 		return existing, nil
 	}
