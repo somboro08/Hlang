@@ -16,6 +16,8 @@ type MyContribution struct {
 	RejectVotes int16 `json:"reject_votes"`
 	NeedsRevisionVotes int16 `json:"needs_revision_votes"`
 	ReviewFeedback string `json:"review_feedback"`
+	LanguageCode string `json:"language_code"`
+	DurationMS int `json:"duration_ms"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -23,7 +25,7 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 	rows, err := r.db.Query(ctx, `
 		WITH own_contributions AS (
 			SELECT tr.id, 'translation'::text AS kind, li.text AS source_text,
-				tr.text AS proposed_text, tr.status, tr.created_at
+				tr.text AS proposed_text, tr.status, tr.language_code, 0::integer AS duration_ms, tr.created_at
 			FROM translations tr
 			JOIN linguistic_items li ON li.id = tr.item_id
 			WHERE tr.contributor_id = $1::uuid
@@ -31,13 +33,13 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 			SELECT ac.id, 'audio'::text AS kind,
 				COALESCE(ac.source_text, li.text, '') AS source_text,
 				COALESCE(ac.target_text, '') AS proposed_text,
-				ac.status, ac.created_at
+				ac.status, COALESCE(ac.language_code, ''), ac.duration_ms, ac.created_at
 			FROM audio_contributions ac
 			LEFT JOIN linguistic_items li ON li.id = ac.item_id
 			WHERE ac.contributor_id = $1::uuid
 		)
 		SELECT own.id::text, own.kind, own.source_text, own.proposed_text,
-			own.status, COALESCE(rt.status, own.status),
+			own.status, COALESCE(rt.status, own.status), own.language_code, own.duration_ms,
 			COALESCE(v.approve_votes, 0)::smallint,
 			COALESCE(v.reject_votes, 0)::smallint,
 			COALESCE(v.revision_votes, 0)::smallint,
@@ -67,7 +69,7 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 		var item MyContribution
 		if err := rows.Scan(&item.ID, &item.Kind, &item.SourceText, &item.ProposedText,
 			&item.Status, &item.ReviewStatus, &item.ApproveVotes, &item.RejectVotes,
-			&item.NeedsRevisionVotes, &item.ReviewFeedback, &item.CreatedAt); err != nil { return nil, err }
+			&item.NeedsRevisionVotes, &item.ReviewFeedback, &item.LanguageCode, &item.DurationMS, &item.CreatedAt); err != nil { return nil, err }
 		result = append(result, item)
 	}
 	return result, rows.Err()
