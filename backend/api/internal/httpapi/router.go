@@ -56,6 +56,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
+		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -224,6 +225,73 @@ func (r *Router) submitReviewVote(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_review_vote"})
 	default:
 		writeJSON(w, http.StatusOK, result)
+	}
+}
+
+type translationSubmissionRequest struct {
+	ItemID string `json:"item_id"`
+	LanguageCode string `json:"language_code"`
+	Text string `json:"text"`
+	DialectID string `json:"dialect_id"`
+	OrthographyID string `json:"orthography_id"`
+	ConfidenceNote string `json:"confidence_note"`
+}
+
+func (r *Router) submitTranslation(w http.ResponseWriter, req *http.Request) {
+	req.Body = http.MaxBytesReader(w, req.Body, 8192)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body translationSubmissionRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_translation_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_translation_payload"})
+		return
+	} else if err == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_translation_payload"})
+		return
+	}
+	body.ItemID = strings.TrimSpace(body.ItemID)
+	body.LanguageCode = strings.TrimSpace(body.LanguageCode)
+	if !validUUID(body.ItemID) || !validLanguageCode(body.LanguageCode) ||
+		len(strings.TrimSpace(body.Text)) == 0 || len(strings.TrimSpace(body.Text)) > 1000 ||
+		len(strings.TrimSpace(body.ConfidenceNote)) > 500 ||
+		(body.DialectID != "" && !validUUID(body.DialectID)) ||
+		(body.OrthographyID != "" && !validUUID(body.OrthographyID)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_translation_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve contributor profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_translation"}); return }
+	result, err := r.consents.SubmitTranslation(ctx, profileResult.ID, contribution.TranslationInput{
+		ItemID:body.ItemID, LanguageCode:body.LanguageCode, Text:body.Text,
+		DialectID:body.DialectID, OrthographyID:body.OrthographyID,
+		ConfidenceNote:body.ConfidenceNote,
+	})
+	switch {
+	case errors.Is(err, contribution.ErrInvalidTranslation):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_translation_payload"})
+	case errors.Is(err, contribution.ErrTargetItemUnavailable):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"target_item_not_found"})
+	case errors.Is(err, contribution.ErrLanguageUnavailable):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"target_language_unavailable"})
+	case errors.Is(err, contribution.ErrDialectUnavailable):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"dialect_not_in_target_language"})
+	case errors.Is(err, contribution.ErrOrthographyUnavailable):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"orthography_not_in_target_language"})
+	case err != nil:
+		r.logger.Error("submit translation failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_translation"})
+	default:
+		writeJSON(w, http.StatusCreated, result)
 	}
 }
 
