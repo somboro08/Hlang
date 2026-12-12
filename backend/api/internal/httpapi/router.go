@@ -274,7 +274,7 @@ func (r *Router) submitTranslation(w http.ResponseWriter, req *http.Request) {
 	}
 	identity, ok := auth.IdentityFromContext(req.Context())
 	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
-	ctx, cancel := context.WithTimeout(req.Context(), 150*time.Second)
+	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
 	defer cancel()
 	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
 	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
@@ -346,7 +346,7 @@ func (r *Router) submitAudio(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(req.Context(), 150*time.Second)
 	defer cancel()
 	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
 	if errors.Is(err, profile.ErrAccountUnavailable) {
