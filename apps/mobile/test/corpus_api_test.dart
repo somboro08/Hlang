@@ -88,6 +88,25 @@ void main() {
                 'context': 'Usage quotidien',
               }
             ],
+            'relations': [
+              {
+                'id': 'relation-1',
+                'relation_kind': 'related_to',
+                'related_item_id': 'item-2',
+                'related_language_code': 'bba',
+                'related_text': 'forme associée',
+                'direction': 'outgoing',
+                'note': 'Contexte partagé',
+              }
+            ],
+            'variants': [
+              {
+                'id': 'variant-1',
+                'form': 'eau (variante)',
+                'variant_kind': 'regional',
+                'note': 'Variante régionale',
+              }
+            ],
           })),
           200,
           headers: {'content-type': 'application/json; charset=utf-8'},
@@ -100,6 +119,10 @@ void main() {
     expect(detail.senses.single.definition, 'Liquide transparent');
     expect(detail.translations.single.languageCode, 'bba');
     expect(detail.examples.single.sourceText, 'Je bois de l’eau.');
+    expect(detail.relations.single.relatedItemId, 'item-2');
+    expect(detail.relations.single.direction, 'outgoing');
+    expect(detail.variants.single.form, 'eau (variante)');
+    expect(detail.variants.single.variantKind, 'regional');
     client.close();
   });
 

@@ -221,6 +221,65 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
               ),
               const SizedBox(height: 18),
               _DetailSection(
+                title: 'Relations linguistiques',
+                icon: Iconsax.hierarchy_square_3,
+                child: detail == null || detail.relations.isEmpty
+                    ? const _EmptyState(
+                        text: 'Les liens entre synonymes, antonymes, formes dérivées et expressions associées apparaîtront ici lorsqu’ils auront été documentés.',
+                      )
+                    : Column(
+                        children: [
+                          for (final relation in detail.relations)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(15),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => WordDetailScreen(
+                                      word: relation.relatedText,
+                                      itemId: relation.relatedItemId,
+                                    ),
+                                  ),
+                                ),
+                                child: _DataTile(
+                                  title: relation.relatedText,
+                                  subtitle: [
+                                    _relationLabel(relation),
+                                    relation.relatedLanguageCode.toUpperCase(),
+                                    if (relation.note != null && relation.note!.isNotEmpty)
+                                      relation.note!,
+                                  ].join(' · '),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 18),
+              _DetailSection(
+                title: 'Variantes',
+                icon: Iconsax.translate,
+                child: detail == null || detail.variants.isEmpty
+                    ? const _EmptyState(
+                        text: 'Les variantes orthographiques, régionales et de prononciation validées seront affichées ici.',
+                      )
+                    : Column(
+                        children: [
+                          for (final variant in detail.variants)
+                            _DataTile(
+                              title: variant.form,
+                              subtitle: [
+                                _variantKindLabel(variant.variantKind),
+                                if (variant.note != null && variant.note!.isNotEmpty)
+                                  variant.note!,
+                              ].join(' · '),
+                            ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 18),
+              _DetailSection(
                 title: 'Exemples d’utilisation',
                 icon: Iconsax.message_text,
                 child: detail == null || detail.examples.isEmpty
@@ -272,6 +331,29 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
       ),
     );
   }
+}
+
+String _relationLabel(CorpusRelation relation) {
+  return switch (relation.relationKind) {
+    'synonym_of' => 'Synonyme',
+    'antonym_of' => 'Contraire',
+    'part_of' => relation.direction == 'outgoing' ? 'Fait partie de' : 'Contient',
+    'derived_from' => relation.direction == 'outgoing' ? 'Dérivé de' : 'A donné naissance à',
+    'refers_to' => 'Fait référence à',
+    'used_in' => relation.direction == 'outgoing' ? 'Utilisé dans' : 'Utilise',
+    'variant_of' => relation.direction == 'outgoing' ? 'Variante de' : 'A pour variante',
+    _ => 'Associé à',
+  };
+}
+
+String _variantKindLabel(String kind) {
+  return switch (kind) {
+    'spelling' => 'Variante orthographique',
+    'pronunciation' => 'Variante de prononciation',
+    'regional' => 'Variante régionale',
+    'historical' => 'Forme historique',
+    _ => 'Autre variante',
+  };
 }
 
 class _DetailSection extends StatelessWidget {

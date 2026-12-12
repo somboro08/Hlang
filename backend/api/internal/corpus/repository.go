@@ -57,11 +57,32 @@ type Example struct {
 	Context            *string `json:"context,omitempty"`
 }
 
+type Relation struct {
+	ID string `json:"id"`
+	RelationKind string `json:"relation_kind"`
+	Note *string `json:"note,omitempty"`
+	RelatedItemID string `json:"related_item_id"`
+	RelatedLanguageCode string `json:"related_language_code"`
+	RelatedText string `json:"related_text"`
+	Direction string `json:"direction"`
+}
+
+type Variant struct {
+	ID string `json:"id"`
+	Form string `json:"form"`
+	VariantKind string `json:"variant_kind"`
+	DialectID *string `json:"dialect_id,omitempty"`
+	OrthographyID *string `json:"orthography_id,omitempty"`
+	Note *string `json:"note,omitempty"`
+}
+
 type ItemDetail struct {
 	Item
-	Senses       []Sense      `json:"senses"`
+	Senses []Sense `json:"senses"`
 	Translations []Translation `json:"translations"`
-	Examples     []Example    `json:"examples"`
+	Examples []Example `json:"examples"`
+	Relations []Relation `json:"relations"`
+	Variants []Variant `json:"variants"`
 }
 
 
@@ -402,6 +423,72 @@ func (r *Repository) GetItem(ctx context.Context, id string) (ItemDetail, error)
 		return ItemDetail{}, err
 	}
 	exampleRows.Close()
+
+	detail.Relations = make([]Relation, 0)
+	relationRows, err := tx.Query(ctx, `
+		SELECT r.id::text, r.relation_kind, r.note,
+			related.id::text, related.language_code, related.text,
+			CASE WHEN r.from_item_id::text = $1 THEN 'outgoing' ELSE 'incoming' END
+		FROM linguistic_relations r
+		JOIN linguistic_items related
+			ON related.id = CASE WHEN r.from_item_id::text = $1 THEN r.to_item_id ELSE r.from_item_id END
+		WHERE (r.from_item_id::text = $1 OR r.to_item_id::text = $1)
+			AND related.visibility = 'public'
+		ORDER BY r.relation_kind ASC, related.text ASC, r.id ASC
+	`, id)
+	if err != nil {
+		return ItemDetail{}, err
+	}
+	for relationRows.Next() {
+		var relation Relation
+		var note sql.NullString
+		if err := relationRows.Scan(
+			&relation.ID, &relation.RelationKind, &note,
+			&relation.RelatedItemID, &relation.RelatedLanguageCode, &relation.RelatedText,
+			&relation.Direction,
+		); err != nil {
+			relationRows.Close()
+			return ItemDetail{}, err
+		}
+		relation.Note = nullableString(note)
+		detail.Relations = append(detail.Relations, relation)
+	}
+	if err := relationRows.Err(); err != nil {
+		relationRows.Close()
+		return ItemDetail{}, err
+	}
+	relationRows.Close()
+
+	detail.Variants = make([]Variant, 0)
+	variantRows, err := tx.Query(ctx, `
+		SELECT id::text, form, variant_kind, dialect_id::text, orthography_id::text, note
+		FROM linguistic_variants
+		WHERE item_id::text = $1
+		ORDER BY variant_kind ASC, form ASC, id ASC
+	`, id)
+	if err != nil {
+		return ItemDetail{}, err
+	}
+	for variantRows.Next() {
+		var variant Variant
+		var dialectID, orthographyID, note sql.NullString
+		if err := variantRows.Scan(
+			&variant.ID, &variant.Form, &variant.VariantKind,
+			&dialectID, &orthographyID, &note,
+		); err != nil {
+			variantRows.Close()
+			return ItemDetail{}, err
+		}
+		variant.DialectID = nullableString(dialectID)
+		variant.OrthographyID = nullableString(orthographyID)
+		variant.Note = nullableString(note)
+		detail.Variants = append(detail.Variants, variant)
+	}
+	if err := variantRows.Err(); err != nil {
+		variantRows.Close()
+		return ItemDetail{}, err
+	}
+	variantRows.Close()
 
 	if err := tx.Commit(ctx); err != nil {
 		return ItemDetail{}, err

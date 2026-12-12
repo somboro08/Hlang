@@ -181,43 +181,125 @@ class CorpusExample {
       );
 }
 
+class CorpusRelation {
+  const CorpusRelation({
+    required this.id,
+    required this.relationKind,
+    required this.relatedItemId,
+    required this.relatedLanguageCode,
+    required this.relatedText,
+    required this.direction,
+    this.note,
+  });
+
+  final String id;
+  final String relationKind;
+  final String relatedItemId;
+  final String relatedLanguageCode;
+  final String relatedText;
+  final String direction;
+  final String? note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'relation_kind': relationKind,
+        'related_item_id': relatedItemId,
+        'related_language_code': relatedLanguageCode,
+        'related_text': relatedText,
+        'direction': direction,
+        if (note != null) 'note': note,
+      };
+
+  factory CorpusRelation.fromJson(Map<String, dynamic> json) => CorpusRelation(
+        id: json['id'] as String,
+        relationKind: json['relation_kind'] as String,
+        relatedItemId: json['related_item_id'] as String,
+        relatedLanguageCode: json['related_language_code'] as String,
+        relatedText: json['related_text'] as String,
+        direction: json['direction'] as String? ?? 'outgoing',
+        note: json['note'] as String?,
+      );
+}
+
+class CorpusVariant {
+  const CorpusVariant({
+    required this.id,
+    required this.form,
+    required this.variantKind,
+    this.dialectId,
+    this.orthographyId,
+    this.note,
+  });
+
+  final String id;
+  final String form;
+  final String variantKind;
+  final String? dialectId;
+  final String? orthographyId;
+  final String? note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'form': form,
+        'variant_kind': variantKind,
+        if (dialectId != null) 'dialect_id': dialectId,
+        if (orthographyId != null) 'orthography_id': orthographyId,
+        if (note != null) 'note': note,
+      };
+
+  factory CorpusVariant.fromJson(Map<String, dynamic> json) => CorpusVariant(
+        id: json['id'] as String,
+        form: json['form'] as String,
+        variantKind: json['variant_kind'] as String,
+        dialectId: json['dialect_id'] as String?,
+        orthographyId: json['orthography_id'] as String?,
+        note: json['note'] as String?,
+      );
+}
+
 class CorpusItemDetail {
   const CorpusItemDetail({
     required this.item,
     required this.senses,
     required this.translations,
     required this.examples,
+    this.relations = const [],
+    this.variants = const [],
   });
 
   final CorpusItem item;
   final List<CorpusSense> senses;
   final List<CorpusTranslation> translations;
   final List<CorpusExample> examples;
+  final List<CorpusRelation> relations;
+  final List<CorpusVariant> variants;
 
   Map<String, dynamic> toJson() => {
         ...item.toJson(),
         'senses': senses.map((sense) => sense.toJson()).toList(),
         'translations': translations.map((translation) => translation.toJson()).toList(),
         'examples': examples.map((example) => example.toJson()).toList(),
+        'relations': relations.map((relation) => relation.toJson()).toList(),
+        'variants': variants.map((variant) => variant.toJson()).toList(),
       };
 
   factory CorpusItemDetail.fromJson(Map<String, dynamic> json) =>
       CorpusItemDetail(
         item: CorpusItem.fromJson(json),
         senses: (json['senses'] as List<dynamic>? ?? const [])
-            .map((entry) => CorpusSense.fromJson(
-                  Map<String, dynamic>.from(entry as Map),
-                ))
+            .map((entry) => CorpusSense.fromJson(Map<String, dynamic>.from(entry as Map)))
             .toList(growable: false),
         translations: (json['translations'] as List<dynamic>? ?? const [])
-            .map((entry) => CorpusTranslation.fromJson(
-                  Map<String, dynamic>.from(entry as Map),
-                ))
+            .map((entry) => CorpusTranslation.fromJson(Map<String, dynamic>.from(entry as Map)))
             .toList(growable: false),
         examples: (json['examples'] as List<dynamic>? ?? const [])
-            .map((entry) => CorpusExample.fromJson(
-                  Map<String, dynamic>.from(entry as Map),
-                ))
+            .map((entry) => CorpusExample.fromJson(Map<String, dynamic>.from(entry as Map)))
+            .toList(growable: false),
+        relations: (json['relations'] as List<dynamic>? ?? const [])
+            .map((entry) => CorpusRelation.fromJson(Map<String, dynamic>.from(entry as Map)))
+            .toList(growable: false),
+        variants: (json['variants'] as List<dynamic>? ?? const [])
+            .map((entry) => CorpusVariant.fromJson(Map<String, dynamic>.from(entry as Map)))
             .toList(growable: false),
       );
 }
