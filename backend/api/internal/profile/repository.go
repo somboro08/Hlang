@@ -39,6 +39,32 @@ func (r *Repository) ResolveOrCreate(ctx context.Context, identity *auth.Identit
 	return Profile{}, errors.New("could not resolve identity after concurrent account creation")
 }
 
+// EnsureActive blocks existing access tokens as soon as an account enters
+// deletion processing, even though Supabase JWTs remain valid until expiry.
+func (r *Repository) EnsureActive(ctx context.Context, identity *auth.Identity) error {
+	if identity == nil || strings.TrimSpace(identity.Issuer) == "" || strings.TrimSpace(identity.Subject) == "" {
+		return errors.New("verified identity is required")
+	}
+	var status string
+	err := r.db.QueryRow(ctx, `
+		SELECT ua.status
+		FROM user_accounts ua
+		JOIN user_identities ui ON ui.user_id = ua.id
+		WHERE ui.issuer = $1 AND ui.subject = $2
+	`, identity.Issuer, identity.Subject).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = r.ResolveOrCreate(ctx, identity)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if status != "active" {
+		return ErrAccountUnavailable
+	}
+	return nil
+}
+
 func (r *Repository) resolveOnce(ctx context.Context, identity *auth.Identity) (Profile, error) {
 	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil { return Profile{}, err }
