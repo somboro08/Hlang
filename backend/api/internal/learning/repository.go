@@ -226,3 +226,162 @@ func nullable(value sql.NullString) *string {
 	result := strings.TrimSpace(value.String)
 	return &result
 }
+
+
+// EditorialInput is a validated learning unit draft supplied by an authorized author.
+type EditorialInput struct {
+	LanguageCode string
+	OrthographyID string
+	Slug string
+	Type string
+	Title string
+	Summary string
+	Level string
+	EstimatedMinutes int
+	Sections []Section
+	SortOrder int
+}
+
+var ErrInvalidEditorialInput = errors.New("invalid editorial input")
+var ErrEditorialConflict = errors.New("editorial state conflict")
+
+func (r *Repository) CreateDraft(ctx context.Context, authorID string, input EditorialInput) (Unit, error) {
+	if err := validateEditorialInput(input); err != nil { return Unit{}, err }
+	sections, err := json.Marshal(input.Sections)
+	if err != nil { return Unit{}, ErrInvalidEditorialInput }
+	var unit Unit
+	var orthographyID sql.NullString
+	var rawSections string
+	err = r.db.QueryRow(ctx, `
+		INSERT INTO language_learning_units
+			(language_code, orthography_id, slug, unit_type, title, summary, level,
+			 estimated_minutes, sections, sort_order, publication_status, version, created_by)
+		VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
+			'draft', COALESCE((SELECT MAX(version) + 1 FROM language_learning_units
+				WHERE language_code = $1 AND slug = $3), 1), $11::uuid)
+		RETURNING id::text, language_code, orthography_id::text, slug, unit_type, title,
+			summary, level, estimated_minutes, sections::text, sort_order, version,
+			COALESCE(published_at, now())
+	`, input.LanguageCode, input.OrthographyID, input.Slug, input.Type, input.Title,
+		input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder, authorID).Scan(
+		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
+		&unit.Summary, &unit.Level, &unit.EstimatedMinutes, &rawSections, &unit.SortOrder,
+		&unit.Version, &unit.PublishedAt)
+	if err != nil { return Unit{}, err }
+	if orthographyID.Valid { unit.OrthographyID = &orthographyID.String }
+	if err := json.Unmarshal([]byte(rawSections), &unit.Sections); err != nil { return Unit{}, err }
+	return unit, nil
+}
+
+func (r *Repository) UpdateDraft(ctx context.Context, authorID, id string, input EditorialInput) (Unit, error) {
+	if !validUUIDString(id) || !validUUIDString(authorID) { return Unit{}, ErrInvalidEditorialInput }
+	if err := validateEditorialInput(input); err != nil { return Unit{}, err }
+	sections, err := json.Marshal(input.Sections)
+	if err != nil { return Unit{}, ErrInvalidEditorialInput }
+	var unit Unit
+	var orthographyID sql.NullString
+	var rawSections string
+	err = r.db.QueryRow(ctx, `
+		UPDATE language_learning_units SET
+			language_code=$3, orthography_id=NULLIF($4, '')::uuid, slug=$5, unit_type=$6,
+			title=$7, summary=$8, level=$9, estimated_minutes=$10, sections=$11::jsonb,
+			sort_order=$12, updated_at=now()
+		WHERE id=$1::uuid AND created_by=$2::uuid AND publication_status='draft'
+		RETURNING id::text, language_code, orthography_id::text, slug, unit_type, title,
+			summary, level, estimated_minutes, sections::text, sort_order, version,
+			COALESCE(published_at, now())
+	`, id, authorID, input.LanguageCode, input.OrthographyID, input.Slug, input.Type,
+		input.Title, input.Summary, input.Level, input.EstimatedMinutes, sections, input.SortOrder).Scan(
+		&unit.ID, &unit.LanguageCode, &orthographyID, &unit.Slug, &unit.Type, &unit.Title,
+		&unit.Summary, &unit.Level, &unit.EstimatedMinutes, &rawSections, &unit.SortOrder,
+		&unit.Version, &unit.PublishedAt)
+	if errors.Is(err, pgx.ErrNoRows) { return Unit{}, ErrEditorialConflict }
+	if err != nil { return Unit{}, err }
+	if orthographyID.Valid { unit.OrthographyID = &orthographyID.String }
+	if err := json.Unmarshal([]byte(rawSections), &unit.Sections); err != nil { return Unit{}, err }
+	return unit, nil
+}
+
+func (r *Repository) SubmitForReview(ctx context.Context, authorID, id string) error {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE language_learning_units SET publication_status='under_review', updated_at=now()
+		WHERE id=$1::uuid AND created_by=$2::uuid AND publication_status='draft'
+	`, id, authorID)
+	if err != nil { return err }
+	if tag.RowsAffected() != 1 { return ErrEditorialConflict }
+	return nil
+}
+
+func (r *Repository) ListEditorial(ctx context.Context, userID string, reviewer bool) ([]Unit, error) {
+	statusFilter := "created_by = $1::uuid"
+	if reviewer { statusFilter = "publication_status = 'under_review'" }
+	query := `
+		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
+			title, summary, level, estimated_minutes, sections::text, sort_order,
+			version, COALESCE(published_at, created_at)
+		FROM language_learning_units WHERE `+statusFilter+`
+		ORDER BY updated_at DESC, id DESC LIMIT 100
+	`
+	rows, err := r.db.Query(ctx, query, userID)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	result := make([]Unit, 0)
+	for rows.Next() { item, err := scanUnit(rows); if err != nil { return nil, err }; result=append(result,item) }
+	return result, rows.Err()
+}
+
+func (r *Repository) DecideReview(ctx context.Context, reviewerID, id string, publish bool) error {
+	status := "draft"
+	publishedAt := "NULL"
+	if publish { status = "published"; publishedAt = "now()" }
+	query := `UPDATE language_learning_units
+		SET publication_status=$3, reviewed_by=$2::uuid, reviewed_at=now(),
+			published_at=`+publishedAt+`, updated_at=now()
+		WHERE id=$1::uuid AND publication_status='under_review'`
+	tag, err := r.db.Exec(ctx, query, id, reviewerID, status)
+	if err != nil { return err }
+	if tag.RowsAffected() != 1 { return ErrEditorialConflict }
+	return nil
+}
+
+func validateEditorialInput(input EditorialInput) error {
+	if !validLanguageCode(input.LanguageCode) || !validEditorialSlug(input.Slug) ||
+		!validEditorialType(input.Type) || len(strings.TrimSpace(input.Title)) < 2 ||
+		len(input.Title) > 120 || len(input.Summary) > 500 ||
+		!validEditorialLevel(input.Level) || input.EstimatedMinutes < 1 ||
+		input.EstimatedMinutes > 240 || len(input.Sections) == 0 || len(input.Sections) > 40 {
+		return ErrInvalidEditorialInput
+	}
+	for _, section := range input.Sections {
+		if len(strings.TrimSpace(section.Title)) < 1 || len(section.Title) > 120 ||
+			len(section.Body) > 8000 || len(section.Examples) > 20 { return ErrInvalidEditorialInput }
+		for _, example := range section.Examples { if len(example) > 1000 { return ErrInvalidEditorialInput } }
+	}
+	if input.OrthographyID != "" && !validUUIDString(input.OrthographyID) { return ErrInvalidEditorialInput }
+	return nil
+}
+
+func validEditorialSlug(value string) bool {
+	if len(value) < 2 || len(value) > 80 { return false }
+	for _, ch := range value { if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') { return false } }
+	return true
+}
+func validEditorialType(value string) bool {
+	switch value { case "alphabet", "orthography", "grammar", "vocabulary", "exercise": return true }; return false
+}
+func validEditorialLevel(value string) bool {
+	switch value { case "beginner", "intermediate", "advanced": return true }; return false
+}
+func validLanguageCode(value string) bool {
+	if len(value) < 2 || len(value) > 16 { return false }
+	for _, ch := range value { if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') { return false } }
+	return true
+}
+func validUUIDString(value string) bool {
+	if len(value) != 36 { return false }
+	for i, ch := range value {
+		if i==8 || i==13 || i==18 || i==23 { if ch!='-' { return false }; continue }
+		if !((ch>='0'&&ch<='9')||(ch>='a'&&ch<='f')||(ch>='A'&&ch<='F')) { return false }
+	}
+	return true
+}
