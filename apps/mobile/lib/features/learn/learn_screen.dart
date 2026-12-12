@@ -24,7 +24,7 @@ class _LearnScreenState extends State<LearnScreen> {
 
   late final CorpusApi _corpusApi;
   late final LearningApi _learningApi;
-  late final Future<List<CorpusLanguage>> _languagesFuture;
+  late Future<List<CorpusLanguage>> _languagesFuture;
   Future<List<LearningUnit>>? _unitsFuture;
   Future<LearningReference>? _referenceFuture;
   String _languageCode = 'bba';
@@ -130,7 +130,7 @@ class _LearnScreenState extends State<LearnScreen> {
       if (snapshot.hasError) {
         return _InlineNotice(
           message: 'Impossible de charger les langues. Réessaie après avoir vérifié ta connexion.',
-          onRetry: () => setState(() {}),
+          onRetry: () => setState(() => _languagesFuture = _corpusApi.listLanguages()),
         );
       }
       final languages = snapshot.data ?? const <CorpusLanguage>[];
@@ -190,7 +190,7 @@ class _LearnScreenState extends State<LearnScreen> {
     isExpanded: true,
     decoration: const InputDecoration(
       labelText: 'Niveau',
-      prefixIcon: Icon(Iconsax.chart_2, color: HlangColors.blue),
+      prefixIcon: Icon(Iconsax.category, color: HlangColors.blue),
     ),
     items: const [
       DropdownMenuItem(value: '', child: Text('Tous les niveaux')),
@@ -283,7 +283,7 @@ class _LearnScreenState extends State<LearnScreen> {
           child: const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Iconsax.book_saved, color: HlangColors.blue, size: 20),
+              Icon(Iconsax.book_1, color: HlangColors.blue, size: 20),
               SizedBox(width: 10),
               Expanded(child: Text(
                 'Le référentiel d’écriture de cette langue n’a pas encore été publié. Les caractères et règles seront affichés ici après validation de leur version de référence.',
