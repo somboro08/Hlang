@@ -30,7 +30,6 @@ class _LearnScreenState extends State<LearnScreen> {
   String _languageCode = 'bba';
   String _selectedType = '';
   String _selectedLevel = '';
-  int _requestGeneration = 0;
 
   @override
   void initState() {
@@ -42,7 +41,6 @@ class _LearnScreenState extends State<LearnScreen> {
   }
 
   void _refresh() {
-    _requestGeneration++;
     final language = _languageCode;
     final type = _selectedType;
     final level = _selectedLevel;
