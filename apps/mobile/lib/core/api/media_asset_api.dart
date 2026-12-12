@@ -12,10 +12,21 @@ class MediaUploadTicket {
   final String assetId;
   final Uri uploadUrl;
 
-  factory MediaUploadTicket.fromJson(Map<String, dynamic> json) => MediaUploadTicket(
-        assetId: (json['asset'] as Map)['id'] as String,
-        uploadUrl: Uri.parse(json['upload_url'] as String),
-      );
+  factory MediaUploadTicket.fromJson(Map<String, dynamic> json) {
+    final rawAsset = json['asset'];
+    final rawAssetId = rawAsset is Map ? rawAsset['id'] : null;
+    final rawUploadUrl = json['upload_url'];
+    if (rawAssetId is! String || rawAssetId.trim().isEmpty ||
+        rawUploadUrl is! String) {
+      throw const FormatException('Invalid media upload ticket');
+    }
+    final uploadUrl = Uri.tryParse(rawUploadUrl);
+    if (uploadUrl == null || uploadUrl.scheme != 'https' ||
+        uploadUrl.host.isEmpty || uploadUrl.userInfo.isNotEmpty) {
+      throw const FormatException('Unsafe media upload URL');
+    }
+    return MediaUploadTicket(assetId: rawAssetId, uploadUrl: uploadUrl);
+  }
 }
 
 class MediaAssetRecord {
@@ -73,7 +84,7 @@ class MediaAssetApi {
   }
 
   Future<void> deleteAsset(String assetId) async {
-    await _request('DELETE', '/v1/me/media/images/$assetId');
+    await _request('DELETE', '/v1/me/media/images/${Uri.encodeComponent(assetId)}');
   }
 
   Future<MediaUploadTicket> createUpload({
@@ -107,6 +118,11 @@ class MediaAssetApi {
     required Uint8List bytes,
     required String mimeType,
   }) async {
+    if (ticket.uploadUrl.scheme != 'https' ||
+        ticket.uploadUrl.host.isEmpty ||
+        ticket.uploadUrl.userInfo.isNotEmpty) {
+      throw const MediaAssetApiException('Adresse de transfert image non sécurisée.');
+    }
     late final http.Response response;
     try {
       response = await _client.put(
@@ -129,14 +145,18 @@ class MediaAssetApi {
   }
 
   Future<void> completeUpload(String assetId) async {
-    await _request('POST', '/v1/me/media/images/$assetId/complete');
+    await _request('POST', '/v1/me/media/images/${Uri.encodeComponent(assetId)}/complete');
   }
 
   Future<Uri> imageUrl(String assetId) async {
-    final payload = await _request('GET', '/v1/me/media/images/$assetId/url');
+    final payload = await _request('GET', '/v1/me/media/images/${Uri.encodeComponent(assetId)}/url');
     final raw = payload['image_url'];
-    if (raw is! String) throw const MediaAssetApiException('URL de l’image invalide.');
-    return Uri.parse(raw);
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      throw const MediaAssetApiException('URL de l’image non sécurisée.');
+    }
+    return uri;
   }
 
   Future<Map<String, dynamic>> _request(
