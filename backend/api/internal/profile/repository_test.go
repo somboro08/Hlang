@@ -13,7 +13,7 @@ func TestIsUniqueViolation(t *testing.T) {
 }
 
 func TestValidLocale(t *testing.T) {
-	for _, locale := range []string{"fr", "en", "fr-BJ", "en-US", "bar"} {
+	for _, locale := range []string{"fr", "en", "fr-bj", "en-us", "bar"} {
 		if !validLocale(locale) { t.Errorf("expected locale %q to be valid", locale) }
 	}
 	for _, locale := range []string{"", "FRA", "fr_", "fr--BJ", "fr-BJ-extra-long", "1n", "fr-BJ!"} {
