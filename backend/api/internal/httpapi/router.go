@@ -60,6 +60,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /v1/items/{id}", r.getItem)
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
+		mux.Handle("PATCH /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMe)))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
@@ -107,6 +108,78 @@ func (r *Router) metadata(w http.ResponseWriter, _ *http.Request) {
 	if r.verifier != nil { authStatus = "enabled" }
 	writeJSON(w, http.StatusOK, map[string]string{"name":"Hlang API","api_version":"v1","status":"foundation","authentication":authStatus})
 }
+type profileUpdateRequest struct {
+	DisplayName string `json:"display_name"`
+	Bio string `json:"bio"`
+	PreferredLocale string `json:"preferred_locale"`
+}
+
+func (r *Router) updateMe(w http.ResponseWriter, req *http.Request) {
+	req.Body = http.MaxBytesReader(w, req.Body, 4096)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body profileUpdateRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_profile_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_profile_payload"})
+		return
+	}
+	body.DisplayName = strings.TrimSpace(body.DisplayName)
+	body.Bio = strings.TrimSpace(body.Bio)
+	body.PreferredLocale = strings.TrimSpace(body.PreferredLocale)
+	if len(body.DisplayName) < 1 || len(body.DisplayName) > 80 || len(body.Bio) > 500 ||
+		!validLocaleTag(body.PreferredLocale) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_profile_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	current, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve profile for update failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_update_profile"})
+		return
+	}
+	updated, err := r.profiles.Update(ctx, current.ID, profile.UpdateInput{
+		DisplayName:body.DisplayName, Bio:body.Bio, PreferredLocale:body.PreferredLocale,
+	})
+	if err != nil {
+		r.logger.Error("update profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_update_profile"})
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func validLocaleTag(locale string) bool {
+	if len(locale) < 2 || len(locale) > 24 { return false }
+	parts := strings.Split(locale, "-")
+	if len(parts[0]) < 2 || len(parts[0]) > 3 { return false }
+	for i, part := range parts {
+		min, max := 2, 8
+		if i == 0 { min, max = 2, 3 }
+		if len(part) < min || len(part) > max { return false }
+		for _, char := range part {
+			if i == 0 {
+				if char < 'a' || char > 'z' { return false }
+			} else if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9')) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (r *Router) me(w http.ResponseWriter, req *http.Request) {
 	identity, ok := auth.IdentityFromContext(req.Context())
 	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
