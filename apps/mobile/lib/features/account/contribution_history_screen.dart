@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/contribution/contribution_sync_service.dart';
+import '../contribute/audio_alignment_screen.dart';
 
 class ContributionHistoryScreen extends StatefulWidget {
   const ContributionHistoryScreen({super.key});
@@ -177,6 +178,8 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
                           final kind = item['kind'] == 'audio' ? 'Enregistrement audio' : 'Contribution textuelle';
                           final canCorrect = item['kind'] == 'translation' &&
                               status == 'needs_revision' && reviewStatus == 'needs_revision';
+                          final canAlignAudio = item['kind'] == 'audio' &&
+                              const ['community_verified', 'alignment_pending', 'text_aligned'].contains(status);
                           final id = item['id'] as String? ?? '';
                           return Card(
                             child: Padding(
@@ -227,6 +230,25 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
                                             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                                             : const Icon(Icons.edit_outlined),
                                         label: const Text('Corriger et renvoyer'),
+                                      ),
+                                    ),
+                                  ],
+                                  if (canAlignAudio) ...[
+                                    const SizedBox(height: 12),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => AudioAlignmentScreen(
+                                              audioId: id,
+                                              languageCode: item['language_code'] as String? ?? '',
+                                              durationMs: item['duration_ms'] as int? ?? 0,
+                                            ),
+                                          ),
+                                        ),
+                                        icon: const Icon(Icons.graphic_eq),
+                                        label: const Text('Aligner le texte et l’audio'),
                                       ),
                                     ),
                                   ],
