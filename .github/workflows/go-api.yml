@@ -9,6 +9,7 @@ on:
     paths:
       - "backend/api/**"
       - "backend/database/migrations/**"
+      - "database/migrations/**"
       - ".github/workflows/go-api.yml"
   pull_request:
     paths:
