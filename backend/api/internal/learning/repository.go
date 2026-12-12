@@ -77,11 +77,23 @@ func (r *Repository) ListUnits(ctx context.Context, languageCode, unitType, leve
 		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
 			title, summary, level, estimated_minutes, sections::text,
 			sort_order, version, published_at
-		FROM language_learning_units
-		WHERE language_code = $1 AND publication_status = 'published'
-			AND ($2 = '' OR unit_type = $2)
-			AND ($3 = '' OR level = $3)
-		ORDER BY sort_order ASC, published_at DESC, title ASC, id ASC
+		FROM language_learning_units AS unit
+		WHERE unit.language_code = $1 AND unit.publication_status = 'published'
+			AND ($2 = '' OR unit.unit_type = $2)
+			AND ($3 = '' OR unit.level = $3)
+			AND (unit.orthography_id IS NULL OR EXISTS (
+				SELECT 1 FROM orthographies AS orthography
+				WHERE orthography.id = unit.orthography_id
+					AND orthography.publication_status = 'published'
+			))
+			AND NOT EXISTS (
+				SELECT 1 FROM language_learning_units AS newer
+				WHERE newer.language_code = unit.language_code
+					AND newer.slug = unit.slug
+					AND newer.publication_status = 'published'
+					AND newer.version > unit.version
+			)
+		ORDER BY unit.sort_order ASC, unit.published_at DESC, unit.title ASC, unit.id ASC
 	`, languageCode, unitType, level)
 	if err != nil { return nil, err }
 	defer rows.Close()
@@ -104,6 +116,11 @@ func (r *Repository) GetUnit(ctx context.Context, languageCode, slug string) (Un
 			sort_order, version, published_at
 		FROM language_learning_units
 		WHERE language_code = $1 AND slug = $2 AND publication_status = 'published'
+			AND (orthography_id IS NULL OR EXISTS (
+				SELECT 1 FROM orthographies
+				WHERE orthographies.id = language_learning_units.orthography_id
+					AND orthographies.publication_status = 'published'
+			))
 		ORDER BY version DESC
 		LIMIT 1
 	`, languageCode, slug).Scan(
