@@ -14,6 +14,9 @@ type Config struct {
 	DatabaseURL string
 	OIDCIssuer string
 	OIDCAudience string
+	SupabaseURL string
+	SupabaseServiceRoleKey string
+	AudioBucket string
 }
 
 func Load() (Config, error) {
@@ -23,9 +26,13 @@ func Load() (Config, error) {
 		DatabaseURL: strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		OIDCIssuer: strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
 		OIDCAudience: strings.TrimSpace(os.Getenv("OIDC_AUDIENCE")),
+		SupabaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/"),
+		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
+		AudioBucket: strings.TrimSpace(os.Getenv("HLANG_AUDIO_BUCKET")),
 	}
 	if cfg.Port == "" { cfg.Port = "8080" }
 	if cfg.Environment == "" { cfg.Environment = "development" }
+	if cfg.AudioBucket == "" { cfg.AudioBucket = "hlang-audio-private" }
 	port, err := strconv.Atoi(cfg.Port)
 	if err != nil || port < 1 || port > 65535 { return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535") }
 	if (cfg.OIDCIssuer == "") != (cfg.OIDCAudience == "") {
@@ -35,6 +42,15 @@ func Load() (Config, error) {
 		parsed, err := url.Parse(cfg.OIDCIssuer)
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return Config{}, fmt.Errorf("OIDC_ISSUER must be a valid HTTPS issuer URL without credentials, query, or fragment")
+		}
+	}
+	if (cfg.SupabaseURL == "") != (cfg.SupabaseServiceRoleKey == "") {
+		return Config{}, fmt.Errorf("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured together")
+	}
+	if cfg.SupabaseURL != "" {
+		parsed, err := url.Parse(cfg.SupabaseURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return Config{}, fmt.Errorf("SUPABASE_URL must be a valid HTTPS project URL")
 		}
 	}
 	return cfg, nil
