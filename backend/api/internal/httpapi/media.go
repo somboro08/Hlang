@@ -155,6 +155,41 @@ func (r *Router) completeMyMediaAssetUpload(w http.ResponseWriter, req *http.Req
 	writeJSON(w, http.StatusOK, map[string]string{"status": "pending_review"})
 }
 
+func (r *Router) deleteMyMediaAsset(w http.ResponseWriter, req *http.Request) {
+	if r.imageStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "image_storage_not_configured"})
+		return
+	}
+	assetID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(assetID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_media_asset_id_required"})
+		return
+	}
+	profileResult, err := r.authenticatedProfile(req)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	ctx, cancel := contextWithTimeout(req, 12*time.Second)
+	defer cancel()
+	objectKey, err := r.consents.RemoveMyMediaAsset(ctx, profileResult.ID, assetID)
+	if errors.Is(err, contribution.ErrMediaAssetNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "media_asset_not_found"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("mark media asset removed failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_remove_media_asset"})
+		return
+	}
+	if err := r.imageStorage.DeleteImageObject(ctx, objectKey); err != nil {
+		r.logger.Error("delete media object failed after revocation", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "media_access_revoked_storage_cleanup_pending"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "removed"})
+}
+
 func (r *Router) getMyMediaAssetURL(w http.ResponseWriter, req *http.Request) {
 	if r.imageStorage == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "image_storage_not_configured"})
