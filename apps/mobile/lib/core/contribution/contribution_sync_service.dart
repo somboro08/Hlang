@@ -305,6 +305,82 @@ class ContributionSyncService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> listMyContributions({int limit = 30}) async {
+    if (limit < 1 || limit > 100) {
+      throw const ContributionSyncException('Limite d’historique invalide.');
+    }
+    final uri = _baseUri.resolve('/v1/me/contributions?limit=$limit');
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: await _authHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const ContributionSyncException('Le chargement de ton historique a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de charger ton historique.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        'Le serveur n’a pas chargé ton historique (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final values = decoded['contributions'];
+      if (values is! List) throw const FormatException('Missing contributions');
+      return values.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    } on Object {
+      throw const ContributionSyncException('Réponse d’historique invalide.');
+    }
+  }
+
+  Future<Map<String, dynamic>> correctContribution({
+    required String translationId,
+    required String text,
+    String confidenceNote = '',
+  }) async {
+    if (text.trim().isEmpty || text.trim().length > 1000 ||
+        confidenceNote.trim().length > 500) {
+      throw const ContributionSyncException('La correction doit contenir entre 1 et 1 000 caractères.');
+    }
+    final uri = _baseUri.resolve(
+      '/v1/me/contributions/${Uri.encodeComponent(translationId)}/correction',
+    );
+    late final http.Response response;
+    try {
+      response = await _client.patch(
+        uri,
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          'text': text.trim(),
+          'confidence_note': confidenceNote.trim(),
+        }),
+      ).timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const ContributionSyncException('La correction n’a pas reçu de réponse. Recharge ton historique avant de réessayer.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible d’envoyer la correction.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = switch (response.statusCode) {
+        401 => 'Reconnecte-toi pour corriger cette contribution.',
+        403 => 'Tu ne peux pas modifier cette contribution.',
+        404 => 'Cette contribution est introuvable.',
+        409 => 'Cette contribution n’attend pas de correction.',
+        _ => 'Le serveur a refusé la correction (HTTP ${response.statusCode}).',
+      };
+      throw ContributionSyncException(message, statusCode: response.statusCode);
+    }
+    try {
+      return Map<String, dynamic>.from(
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map,
+      );
+    } on Object {
+      throw const ContributionSyncException('Réponse de correction invalide.');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> listReviewTasks({int limit = 30}) async {
     if (limit < 1 || limit > 50) {
       throw const ContributionSyncException('Limite de vérification invalide.');
