@@ -85,6 +85,17 @@ func (r *Router) createMyPrivacyRequest(w http.ResponseWriter, req *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_privacy_request_type"})
 		return
 	}
+	if body.RequestType == "deletion" {
+		identity, ok := auth.IdentityFromContext(req.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+			return
+		}
+		if !auth.HasRecentAuthentication(identity.AuthTime, time.Now(), 5*time.Minute) {
+			writeJSON(w, http.StatusPreconditionRequired, map[string]string{"error": "recent_reauthentication_required"})
+			return
+		}
+	}
 	profileResult, err := r.authenticatedProfile(req)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
