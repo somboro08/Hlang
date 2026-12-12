@@ -36,8 +36,14 @@ type AudioSegment struct {
 }
 
 func validAudioSegments(segments []AudioSegmentInput, durationMS int, languageCode string) bool {
-	if len(segments) == 0 || len(segments) > 300 || durationMS < 1 {
+	if len(segments) == 0 || len(segments) > 300 || durationMS < 1 ||
+		len(languageCode) < 2 || len(languageCode) > 16 {
 		return false
+	}
+	for _, char := range languageCode {
+		if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-') {
+			return false
+		}
 	}
 	lastEnd := 0
 	for i := range segments {
