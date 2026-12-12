@@ -48,16 +48,20 @@ class ReviewApi {
   }
 
   Future<Uri> reviewImageUrl(String assetId) async {
-    final payload = await _request('GET', '/v1/review/media/images/$assetId/url');
+    final payload = await _request('GET', '/v1/review/media/images/${Uri.encodeComponent(assetId)}/url');
     final raw = payload['image_url'];
-    if (raw is! String) throw const ReviewApiException('URL de prévisualisation invalide.');
-    return Uri.parse(raw);
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      throw const ReviewApiException('URL de prévisualisation non sécurisée.');
+    }
+    return uri;
   }
 
   Future<void> decideOral(String recordId, {required bool approve, String note = ''}) async {
     await _request(
       'POST',
-      '/v1/oral-traditions/$recordId/decision',
+      '/v1/oral-traditions/${Uri.encodeComponent(recordId)}/decision',
       body: {'decision': approve ? 'approve' : 'reject', 'note': note},
     );
   }
@@ -65,7 +69,7 @@ class ReviewApi {
   Future<void> decideImage(String assetId, {required bool approve, String note = ''}) async {
     await _request(
       'POST',
-      '/v1/media/images/$assetId/decision',
+      '/v1/media/images/${Uri.encodeComponent(assetId)}/decision',
       body: {'decision': approve ? 'approve' : 'reject', 'note': note},
     );
   }
