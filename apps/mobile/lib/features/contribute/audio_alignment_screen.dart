@@ -30,6 +30,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
   int? _pendingStartMs;
   bool _loading = true;
   bool _playing = false;
+  bool _hasSource = false;
   bool _saving = false;
   String? _error;
 
@@ -73,11 +74,16 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
         if (mounted) setState(() => _playing = false);
         return;
       }
-      final url = await _sync.getMyAudioPlaybackUrl(widget.audioId);
-      await _player.play(UrlSource(url));
+      if (_hasSource) {
+        await _player.resume();
+      } else {
+        final url = await _sync.getMyAudioPlaybackUrl(widget.audioId);
+        await _player.play(UrlSource(url));
+        _hasSource = true;
+      }
       if (mounted) setState(() => _playing = true);
       unawaited(_player.onPlayerComplete.first.then((_) {
-        if (mounted) setState(() { _playing = false; _positionMs = 0; });
+        if (mounted) setState(() { _playing = false; _hasSource = false; _positionMs = 0; });
       }));
     } on Exception catch (error) {
       if (!mounted) return;
