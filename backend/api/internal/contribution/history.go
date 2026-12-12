@@ -54,7 +54,7 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 			SELECT count(*) FILTER (WHERE decision = 'approve') AS approve_votes,
 				count(*) FILTER (WHERE decision = 'reject') AS reject_votes,
 				count(*) FILTER (WHERE decision = 'needs_revision') AS revision_votes,
-				string_agg(comment, E'\\n' ORDER BY created_at) FILTER (WHERE decision = 'needs_revision' AND NULLIF(btrim(comment), '') IS NOT NULL) AS revision_feedback
+				string_agg(comment, E'\n' ORDER BY created_at) FILTER (WHERE decision = 'needs_revision' AND NULLIF(btrim(comment), '') IS NOT NULL) AS revision_feedback
 			FROM review_votes rv WHERE rv.task_id = rt.id
 		) v ON true
 		ORDER BY own.created_at DESC, own.id DESC
