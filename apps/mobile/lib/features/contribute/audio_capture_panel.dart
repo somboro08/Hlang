@@ -19,7 +19,7 @@ class AudioCapturePanel extends StatefulWidget {
   State<AudioCapturePanel> createState() => _AudioCapturePanelState();
 }
 
-class _AudioCapturePanelState extends State<AudioCapturePanel> {
+class _AudioCapturePanelState extends State<AudioCapturePanel> with WidgetsBindingObserver {
   final AudioCaptureService _service = AudioCaptureService();
   late final ContributionSyncService _syncService;
   late final AudioPlayer _player;
@@ -41,6 +41,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _syncService = ContributionSyncService();
     _uploadState = widget.draft.values['audioUploadState'] as String?;
     _player = AudioPlayer();
@@ -61,7 +62,17 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted || _uploading || _result == null) return;
+    final stateValue = widget.draft.values['audioUploadState'] as String?;
+    if (stateValue == 'preparing' || stateValue == 'uploaded') {
+      unawaited(_submitAudio());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     unawaited(_playerStateSubscription?.cancel());
     unawaited(_positionSubscription?.cancel());
@@ -108,6 +119,9 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
         _result = restored;
         _duration = Duration(milliseconds: restored.durationMs);
       });
+      if (_uploadState == 'preparing' || _uploadState == 'uploaded') {
+        unawaited(_submitAudio());
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _errorMessage =

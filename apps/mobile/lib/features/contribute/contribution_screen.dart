@@ -20,7 +20,7 @@ class ContributionScreen extends StatefulWidget {
   State<ContributionScreen> createState() => _ContributionScreenState();
 }
 
-class _ContributionScreenState extends State<ContributionScreen> {
+class _ContributionScreenState extends State<ContributionScreen> with WidgetsBindingObserver {
   late final TextEditingController _source;
   late final TextEditingController _target;
   late final TextEditingController _context;
@@ -37,9 +37,12 @@ class _ContributionScreenState extends State<ContributionScreen> {
   late final LearningRepository _learningRepository;
   bool _syncingConsents = false;
 
+  bool get _lexicalPending => widget.draft.values['lexicalSubmissionPending'] == true;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _syncService = ContributionSyncService();
     _learningRepository = LearningRepository(api: LearningApi());
     final values = widget.draft.values;
@@ -52,11 +55,27 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _consentResearch = values['audioConsentResearch'] as bool? ?? false;
     _consentModelTraining = values['audioConsentModelTraining'] as bool? ?? false;
     _consentPublicDistribution = values['audioConsentPublicDistribution'] as bool? ?? false;
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_flushConsentQueue()));
+    _submitted = values['lexicalSubmitted'] == true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_flushConsentQueue());
+      if (widget.draft.values['lexicalSubmissionPending'] == true) {
+        unawaited(_flushPendingLexicalSubmission());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    unawaited(_flushConsentQueue());
+    if (widget.draft.values['lexicalSubmissionPending'] == true) {
+      unawaited(_flushPendingLexicalSubmission());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _source.dispose();
     _target.dispose();
     _context.dispose();
@@ -319,20 +338,46 @@ class _ContributionScreenState extends State<ContributionScreen> {
       );
       return;
     }
-    setState(() => _submitting = true);
     try {
-      var requestId = widget.draft.values['lexicalSubmissionRequestId'] as String?;
-      if (requestId == null || requestId.isEmpty) {
-        requestId = ContributionSyncService.newUploadId();
-        await widget.draft.updateField('lexicalSubmissionRequestId', requestId);
-      }
+      final values = widget.draft.values;
+      final savedRequestId = values['lexicalSubmissionRequestId'] as String?;
+      final requestId = savedRequestId == null || savedRequestId.isEmpty
+          ? ContributionSyncService.newUploadId()
+          : savedRequestId;
       await widget.draft.updateFields({
+        'lexicalSubmissionRequestId': requestId,
+        'lexicalSubmissionPending': true,
+        'lexicalSubmitted': false,
         'sourceText': sourceText,
         'targetText': targetText,
         'context': _context.text,
         'exampleSource': _exampleSource.text,
         'exampleTarget': _exampleTarget.text,
       });
+      await _flushPendingLexicalSubmission(showFeedback: true);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible de préparer l’envoi. Le brouillon reste enregistré sur cet appareil.')),
+      );
+    }
+  }
+
+  Future<void> _flushPendingLexicalSubmission({bool showFeedback = false}) async {
+    if (!mounted || _submitting || _submitted ||
+        widget.draft.values['lexicalSubmissionPending'] != true) {
+      return;
+    }
+    final values = widget.draft.values;
+    final requestId = values['lexicalSubmissionRequestId'] as String?;
+    final sourceText = (values['sourceText'] as String? ?? '').trim();
+    final targetText = (values['targetText'] as String? ?? '').trim();
+    if (requestId == null || requestId.isEmpty || sourceText.isEmpty || targetText.isEmpty) {
+      await widget.draft.updateField('lexicalSubmissionPending', false);
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
       const workspace = LanguageWorkspace.initial;
       final result = await _syncService.submitLexicalContribution(
         requestId: requestId,
@@ -340,31 +385,44 @@ class _ContributionScreenState extends State<ContributionScreen> {
         targetLanguageCode: workspace.target.code,
         sourceText: sourceText,
         targetText: targetText,
-        contextNote: _context.text,
-        exampleSource: _exampleSource.text,
-        exampleTarget: _exampleTarget.text,
+        contextNote: (values['context'] as String? ?? '').trim(),
+        exampleSource: (values['exampleSource'] as String? ?? '').trim(),
+        exampleTarget: (values['exampleTarget'] as String? ?? '').trim(),
       );
+      await widget.draft.updateFields({
+        'lexicalSubmissionPending': false,
+        'lexicalSubmitted': true,
+      });
       if (!mounted) return;
       setState(() => _submitted = true);
-      final reused = result['reused'] == true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(reused
-            ? 'Cette contribution avait déjà été reçue. Aucun doublon créé.'
-            : 'Contribution envoyée. Elle attend maintenant la vérification de la communauté.')),
-      );
+      if (showFeedback) {
+        final reused = result['reused'] == true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(reused
+              ? 'Cette contribution avait déjà été reçue. Aucun doublon créé.'
+              : 'Contribution envoyée. Elle attend maintenant la vérification de la communauté.')),
+        );
+      }
     } on ContributionSyncException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La contribution n’a pas pu être envoyée. Ton brouillon est conservé.')),
-      );
+      final status = error.statusCode;
+      final retryable = status == null || status == 408 || status == 429 || status >= 500;
+      if (!retryable) {
+        await widget.draft.updateField('lexicalSubmissionPending', false);
+      }
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on Exception {
+      // Keep the idempotent request in Continuum for the next app resume.
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Connexion impossible. Ta contribution sera réessayée automatiquement.')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
-
   Future<void> _saveNow() async {
     setState(() => _saving = true);
     try {
@@ -409,21 +467,21 @@ class _ContributionScreenState extends State<ContributionScreen> {
           const SizedBox(height: 24),
           const _FieldLabel(number: '01', title: 'Le mot ou l’expression', subtitle: 'La forme de départ en français.'),
           const SizedBox(height: 10),
-          TextField(controller: _source, onChanged: (value) => unawaited(_update('sourceText', value)), textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: 'Un mot en ${workspace.source.name}…')),
+          TextField(controller: _source, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('sourceText', value)), textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: 'Un mot en ${workspace.source.name}…')),
           const SizedBox(height: 22),
           _FieldLabel(number: '02', title: 'Ta proposition en ${workspace.target.name}', subtitle: 'Écris la forme que tu connais. Une variante est toujours la bienvenue.'),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _target, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
+          LinguisticTextField(controller: _target, enabled: !_lexicalPending, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('targetText', value)), textCapitalization: TextCapitalization.sentences, minLines: 2, maxLines: 4, hintText: 'Écris dans la langue…'),
           const SizedBox(height: 22),
           const _FieldLabel(number: '03', title: 'Le contexte', subtitle: 'Dans quelle situation utilise-t-on ce mot ?'),
           const SizedBox(height: 10),
-          TextField(controller: _context, onChanged: (value) => unawaited(_update('context', value)), minLines: 3, maxLines: 5, decoration: const InputDecoration(hintText: 'Sens, nuance, région, situation…')),
+          TextField(controller: _context, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('context', value)), minLines: 3, maxLines: 5, decoration: const InputDecoration(hintText: 'Sens, nuance, région, situation…')),
           const SizedBox(height: 22),
           const _FieldLabel(number: '04', title: 'Un exemple de phrase', subtitle: 'Associe un exemple français à son équivalent dans la langue cible.'),
           const SizedBox(height: 10),
-          TextField(controller: _exampleSource, onChanged: (value) => unawaited(_update('exampleSource', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.source.name} (facultatif)')),
+          TextField(controller: _exampleSource, readOnly: _lexicalPending, onChanged: (value) => unawaited(_update('exampleSource', value)), minLines: 2, maxLines: 3, decoration: InputDecoration(hintText: 'Phrase en ${workspace.source.name} (facultatif)')),
           const SizedBox(height: 10),
-          LinguisticTextField(controller: _exampleTarget, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
+          LinguisticTextField(controller: _exampleTarget, enabled: !_lexicalPending, languageCode: workspace.target.code, repository: _learningRepository, onChanged: (value) => unawaited(_update('exampleTarget', value)), minLines: 2, maxLines: 3, hintText: 'Phrase en ${workspace.target.name} (facultatif)'),
           const SizedBox(height: 22),
           SizedBox(
             width: double.infinity,
@@ -432,7 +490,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
               icon: _submitting
                   ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : Icon(_submitted ? Iconsax.tick_circle : Iconsax.send_2),
-              label: Text(_submitting ? 'Envoi en cours…' : _submitted ? 'Contribution envoyée' : 'Envoyer à la communauté'),
+              label: Text(_submitting ? 'Envoi en cours…' : _submitted ? 'Contribution envoyée' : _lexicalPending ? 'Envoi en attente · Réessayer' : 'Envoyer à la communauté'),
               style: FilledButton.styleFrom(
                 backgroundColor: HlangColors.blue,
                 foregroundColor: Colors.white,
