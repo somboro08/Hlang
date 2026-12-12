@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import 'package:flutter/material.dart';
@@ -198,13 +199,15 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     });
 
     try {
+      final previousUploadState =
+          widget.draft.values['audioUploadState'] as String?;
       await widget.draft.updateFields({
         'audioUploadId': uploadId,
         'audioUploadState': 'preparing',
       });
 
-      final currentState = widget.draft.values['audioUploadState'] as String?;
-      if (currentState != 'uploaded' && currentState != 'submitted') {
+      if (previousUploadState != 'uploaded' &&
+          previousUploadState != 'submitted') {
         final ticket = await _syncService.prepareAudioUpload(
           uploadId: uploadId,
           languageCode: LanguageWorkspace.initial.target.code,
