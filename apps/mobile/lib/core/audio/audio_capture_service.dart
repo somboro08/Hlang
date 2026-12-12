@@ -63,7 +63,7 @@ class WavFileInspector {
   static const expectedSampleRateHz = 16000;
   static const expectedChannels = 1;
   static const expectedBitsPerSample = 16;
-  static const maxFileSizeBytes = 20 * 1024 * 1024;
+  static const maxFileSizeBytes = 12 * 1024 * 1024;
   static const maxDurationMs = 120000;
   static const minDurationMs = 500;
 
