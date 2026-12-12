@@ -304,8 +304,8 @@ class ContributionSyncService {
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
       final value = decoded['audio_url'];
-      final uri = value is String ? Uri.tryParse(value) : null;
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      final playbackUri = value is String ? Uri.tryParse(value) : null;
+      if (playbackUri == null || playbackUri.scheme != 'https' || playbackUri.host.isEmpty) {
         throw const FormatException('Unsafe audio playback URL');
       }
       return value as String;
