@@ -49,7 +49,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       setState(() {
         _tasks = tasks;
         _loading = false;
-      });
+      }));
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
@@ -70,7 +70,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       final url = await _sync.getReviewAudioUrl(taskId);
       await _player.play(UrlSource(url));
       if (mounted) setState(() => _playingTaskId = taskId);
-      _player.onPlayerComplete.first.then((_) {
+      unawaited(_player.onPlayerComplete.first.then((_) {
         if (mounted && _playingTaskId == taskId) {
           setState(() => _playingTaskId = null);
         }
