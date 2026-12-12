@@ -70,7 +70,11 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		EmailVerified     bool   `json:"email_verified"`
 		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
-		AppMetadata       struct {\n\t\t\tRole  string   `json:"role"`\n\t\t\tRoles []string `json:"roles"`\n\t\t} `json:"app_metadata"`\n\t\tUserMetadata      struct {
+		AppMetadata struct {
+			Role string `json:"role"`
+			Roles []string `json:"roles"`
+		} `json:"app_metadata"`
+		UserMetadata      struct {
 			DisplayName string `json:"display_name"`
 			FullName    string `json:"full_name"`
 			Name        string `json:"name"`
