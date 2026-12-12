@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -105,11 +106,48 @@ func (s *Supabase) VerifyObject(ctx context.Context, objectKey string, expectedS
 	if contentType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])); contentType != "" && contentType != "audio/wav" && contentType != "application/octet-stream" {
 		return false, nil
 	}
+	if expectedSize < 44 || expectedSize > 20*1024*1024 {
+		return false, nil
+	}
+	header := make([]byte, 44)
+	if _, err := io.ReadFull(resp.Body, header); err != nil {
+		return false, nil
+	}
 	hasher := sha256.New()
-	size, err := io.Copy(hasher, io.LimitReader(resp.Body, expectedSize+1))
+	_, _ = hasher.Write(header)
+	remaining, err := io.Copy(hasher, io.LimitReader(resp.Body, expectedSize-44+1))
 	if err != nil { return false, err }
-	if size != expectedSize { return false, nil }
+	if remaining+44 != expectedSize || !validWAVHeader(header, expectedSize) {
+		return false, nil
+	}
 	return hex.EncodeToString(hasher.Sum(nil)) == expectedChecksum, nil
+}
+
+func validWAVHeader(header []byte, fileSize int64) bool {
+	if len(header) != 44 || fileSize < 44 ||
+		string(header[0:4]) != "RIFF" ||
+		string(header[8:12]) != "WAVE" ||
+		string(header[12:16]) != "fmt " ||
+		string(header[36:40]) != "data" {
+		return false
+	}
+	formatSize := binary.LittleEndian.Uint32(header[16:20])
+	audioFormat := binary.LittleEndian.Uint16(header[20:22])
+	channels := binary.LittleEndian.Uint16(header[22:24])
+	sampleRate := binary.LittleEndian.Uint32(header[24:28])
+	byteRate := binary.LittleEndian.Uint32(header[28:32])
+	blockAlign := binary.LittleEndian.Uint16(header[32:34])
+	bitsPerSample := binary.LittleEndian.Uint16(header[34:36])
+	dataSize := binary.LittleEndian.Uint32(header[40:44])
+	if int64(binary.LittleEndian.Uint32(header[4:8])) != fileSize-8 ||
+		formatSize != 16 || audioFormat != 1 || channels != 1 ||
+		sampleRate != 16000 || byteRate != 32000 ||
+		blockAlign != 2 || bitsPerSample != 16 ||
+		int64(dataSize) != fileSize-44 || dataSize == 0 || dataSize%2 != 0 {
+		return false
+	}
+	durationMS := int64(dataSize) * 1000 / int64(byteRate)
+	return durationMS >= 500 && durationMS <= 120000
 }
 
 func escapeObjectKey(key string) string {
