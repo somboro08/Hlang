@@ -51,7 +51,7 @@ func TestValidWAVHeader(t *testing.T) {
 
 func TestCreateSignedDownloadUsesPrivateStorageEndpointAndExpiry(t *testing.T) {
 	var gotPath, gotBody, gotAuthorization string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotAuthorization = r.Header.Get("Authorization")
 		body := make([]byte, 256)
