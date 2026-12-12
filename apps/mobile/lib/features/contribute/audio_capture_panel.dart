@@ -4,6 +4,8 @@ import 'package:continuum_drafts/continuum_drafts.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/audio/audio_capture_service.dart';
+import '../../core/contribution/contribution_sync_service.dart';
+import '../../core/language/language_workspace.dart';
 import '../../core/theme/hlang_theme.dart';
 
 class AudioCapturePanel extends StatefulWidget {
@@ -17,6 +19,7 @@ class AudioCapturePanel extends StatefulWidget {
 
 class _AudioCapturePanelState extends State<AudioCapturePanel> {
   final AudioCaptureService _service = AudioCaptureService();
+  late final ContributionSyncService _syncService;
   late final AudioPlayer _player;
   StreamSubscription<PlayerState>? _playerStateSubscription;
   StreamSubscription<Duration>? _positionSubscription;
@@ -29,11 +32,15 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
   bool _recording = false;
   bool _playing = false;
   bool _busy = false;
+  bool _uploading = false;
+  String? _uploadState;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _syncService = ContributionSyncService();
+    _uploadState = widget.draft.values['audioUploadState'] as String?;
     _player = AudioPlayer();
     _playerStateSubscription = _player.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
@@ -59,6 +66,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     unawaited(_durationSubscription?.cancel());
     unawaited(_player.dispose());
     unawaited(_service.dispose());
+    unawaited(_syncService.close());
     super.dispose();
   }
 
@@ -166,6 +174,97 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       setState(() => _errorMessage = _messageFor(error));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitAudio() async {
+    final recording = _result;
+    if (recording == null || _uploading || _recording) return;
+    final sourceText = (widget.draft.values['sourceText'] as String? ?? '').trim();
+    final targetText = (widget.draft.values['targetText'] as String? ?? '').trim();
+    if (sourceText.isEmpty && targetText.isEmpty) {
+      setState(() => _errorMessage =
+          'Ajoute au moins le mot source ou sa proposition avant l’envoi.');
+      return;
+    }
+
+    final savedUploadId = widget.draft.values['audioUploadId'] as String?;
+    final uploadId = savedUploadId?.isNotEmpty == true
+        ? savedUploadId!
+        : ContributionSyncService.newUploadId();
+    setState(() {
+      _uploading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await widget.draft.updateFields({
+        'audioUploadId': uploadId,
+        'audioUploadState': 'preparing',
+      });
+
+      final currentState = widget.draft.values['audioUploadState'] as String?;
+      if (currentState != 'uploaded' && currentState != 'submitted') {
+        final ticket = await _syncService.prepareAudioUpload(
+          uploadId: uploadId,
+          languageCode: LanguageWorkspace.initial.target.code,
+          sourceText: sourceText,
+          targetText: targetText,
+          contextNote: (widget.draft.values['context'] as String? ?? '').trim(),
+          fileSizeBytes: recording.sizeBytes,
+          durationMs: recording.durationMs,
+          checksumSha256: recording.checksumSha256,
+          sampleRateHz: recording.sampleRateHz,
+          channels: recording.channels,
+        );
+        try {
+          await _syncService.uploadAudioFile(
+            ticket: ticket,
+            file: File(recording.path),
+            sizeBytes: recording.sizeBytes,
+          );
+          await widget.draft.updateFields({
+            'audioUploadState': 'uploaded',
+            'audioContributionId': ticket.audioContributionId,
+          });
+        } on Exception {
+          // The network may have dropped after Storage accepted the bytes.
+          // Ask Go to verify the object before attempting another transfer.
+          try {
+            final completed = await _syncService.completeAudioUpload(uploadId);
+            await widget.draft.updateFields({
+              'audioUploadState': 'submitted',
+              'audioContributionId':
+                  completed['audio_contribution_id'] as String? ?? ticket.audioContributionId,
+            });
+            if (mounted) {
+              setState(() => _uploadState = 'submitted');
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Enregistrement transmis à la validation communautaire.')),
+              );
+            }
+            return;
+          } on Exception {
+            rethrow;
+          }
+        }
+      }
+
+      final completed = await _syncService.completeAudioUpload(uploadId);
+      await widget.draft.updateFields({
+        'audioUploadState': 'submitted',
+        'audioContributionId': completed['audio_contribution_id'] as String? ?? '',
+      });
+      if (!mounted) return;
+      setState(() => _uploadState = 'submitted');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enregistrement transmis à la validation communautaire.')),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.toString());
+    } finally {
+      if (mounted) setState(() => _uploading = false);
     }
   }
 
@@ -360,6 +459,40 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: HlangColors.blue,
                 side: const BorderSide(color: HlangColors.blue),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _busy || _uploading || _uploadState == 'submitted'
+                    ? null
+                    : _submitAudio,
+                icon: _uploading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.cloud_upload_outlined),
+                label: Text(
+                  _uploading
+                      ? 'Envoi et vérification…'
+                      : _uploadState == 'submitted'
+                          ? 'Envoyé · en attente de validation'
+                          : 'Envoyer au corpus Hlang',
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: HlangColors.blue,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
               ),
             ),
           ] else ...[
