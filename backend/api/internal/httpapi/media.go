@@ -265,3 +265,47 @@ func (r *Router) decideMediaAsset(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "decision_recorded"})
 	}
 }
+
+
+func (r *Router) listMediaAssetReviewQueue(w http.ResponseWriter, req *http.Request) {
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
+	defer cancel()
+	items, err := r.consents.ListMediaAssetReviewQueue(ctx, 100)
+	if err != nil {
+		r.logger.Error("list image review queue failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_list_media_review_queue"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"assets": items})
+}
+
+func (r *Router) getReviewMediaAssetURL(w http.ResponseWriter, req *http.Request) {
+	if r.imageStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "image_storage_not_configured"})
+		return
+	}
+	assetID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(assetID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_media_asset_id_required"})
+		return
+	}
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
+	defer cancel()
+	objectKey, err := r.consents.MediaAssetReviewDownloadMetadata(ctx, assetID)
+	if errors.Is(err, contribution.ErrMediaAssetNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "media_asset_not_in_review"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("load image review metadata failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_prepare_review_image"})
+		return
+	}
+	signedURL, err := r.imageStorage.CreateSignedImageDownload(ctx, objectKey, 300)
+	if err != nil {
+		r.logger.Error("create reviewer image URL failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "could_not_prepare_review_image"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"image_url": signedURL, "expires_in": 300})
+}
