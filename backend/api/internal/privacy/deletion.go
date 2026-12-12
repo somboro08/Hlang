@@ -34,6 +34,8 @@ type DeletionWorker struct {
 	auth AuthAdmin
 	audio AudioStorage
 	images ImageStorage
+	audioBucket string
+	imageBucket string
 	logger *slog.Logger
 	httpClient *http.Client
 }
@@ -44,7 +46,7 @@ type deletionJob struct {
 	authUserID string
 }
 
-func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audio AudioStorage, images ImageStorage, logger *slog.Logger) (*DeletionWorker, error) {
+func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey, audioBucket, imageBucket string, audio AudioStorage, images ImageStorage, logger *slog.Logger) (*DeletionWorker, error) {
 	if db == nil {
 		return nil, errors.New("privacy deletion worker requires a database")
 	}
@@ -52,7 +54,7 @@ func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audi
 	if err != nil {
 		return nil, err
 	}
-	if audio == nil || images == nil {
+	if audio == nil || images == nil || strings.TrimSpace(audioBucket) == "" || strings.TrimSpace(imageBucket) == "" {
 		return nil, errors.New("privacy deletion worker requires audio and image Storage")
 	}
 	if logger == nil {
@@ -63,6 +65,8 @@ func NewDeletionWorker(db *pgxpool.Pool, projectURL, serviceRoleKey string, audi
 		auth: admin,
 		audio: audio,
 		images: images,
+		audioBucket: audioBucket,
+		imageBucket: imageBucket,
 		logger: logger,
 	}, nil
 }
@@ -199,11 +203,11 @@ func (w *DeletionWorker) claimNext(ctx context.Context) (*deletionJob, error) {
 }
 
 func (w *DeletionWorker) processJob(ctx context.Context, job deletionJob) error {
-	audioKeys, err := w.audioKeys(ctx, job.accountID)
+	audioKeys, err := w.audioKeys(ctx, job.accountID, job.authUserID)
 	if err != nil {
 		return fmt.Errorf("load account audio objects: %w", err)
 	}
-	imageKeys, err := w.imageKeys(ctx, job.accountID)
+	imageKeys, err := w.imageKeys(ctx, job.accountID, job.authUserID)
 	if err != nil {
 		return fmt.Errorf("load account image objects: %w", err)
 	}
@@ -230,14 +234,24 @@ func (w *DeletionWorker) processJob(ctx context.Context, job deletionJob) error 
 	return nil
 }
 
-func (w *DeletionWorker) audioKeys(ctx context.Context, accountID string) ([]string, error) {
+func (w *DeletionWorker) audioKeys(ctx context.Context, accountID, authUserID string) ([]string, error) {
 	rows, err := w.db.Query(ctx, `
 		SELECT object_key
 		FROM audio_contributions
 		WHERE contributor_id = $1::uuid
 			OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
-		ORDER BY object_key
-	`, accountID)
+		UNION
+		SELECT name
+		FROM storage.objects
+		WHERE bucket_id = $2
+			AND (
+				owner = $3::uuid
+				OR owner_id = $3
+				OR name LIKE $1 || '/%'
+				OR name LIKE $3 || '/%'
+			)
+		ORDER BY 1
+	`, accountID, w.audioBucket, authUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -253,14 +267,24 @@ func (w *DeletionWorker) audioKeys(ctx context.Context, accountID string) ([]str
 	return keys, rows.Err()
 }
 
-func (w *DeletionWorker) imageKeys(ctx context.Context, accountID string) ([]string, error) {
+func (w *DeletionWorker) imageKeys(ctx context.Context, accountID, authUserID string) ([]string, error) {
 	rows, err := w.db.Query(ctx, `
 		SELECT object_key
 		FROM media_assets
 		WHERE owner_id = $1::uuid
 			OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
-		ORDER BY object_key
-	`, accountID)
+		UNION
+		SELECT name
+		FROM storage.objects
+		WHERE bucket_id = $2
+			AND (
+				owner = $3::uuid
+				OR owner_id = $3
+				OR name LIKE $1 || '/%'
+				OR name LIKE $3 || '/%'
+			)
+		ORDER BY 1
+	`, accountID, w.imageBucket, authUserID)
 	if err != nil {
 		return nil, err
 	}
