@@ -250,6 +250,105 @@ class ContributionSyncService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> listReviewTasks({int limit = 30}) async {
+    if (limit < 1 || limit > 50) {
+      throw const ContributionSyncException('Limite de vérification invalide.');
+    }
+    final uri = _baseUri.resolve('/v1/reviews?limit=$limit');
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: await _authHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const ContributionSyncException('Le chargement des vérifications a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de charger les vérifications.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        'Le serveur n’a pas chargé la file de vérification (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final tasks = decoded['tasks'];
+      if (tasks is! List) {
+        throw const FormatException('Missing review tasks');
+      }
+      return tasks.map((task) => Map<String, dynamic>.from(task as Map)).toList();
+    } on Object {
+      throw const ContributionSyncException('Réponse de vérification invalide.');
+    }
+  }
+
+  Future<String> getReviewAudioUrl(String taskId) async {
+    final uri = _baseUri.resolve('/v1/reviews/${Uri.encodeComponent(taskId)}/audio');
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: await _authHeaders())
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw const ContributionSyncException('La préparation de l’écoute a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de préparer la lecture audio.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        response.statusCode == 404
+            ? 'Cet audio n’est pas disponible ou son écoute n’est pas autorisée.'
+            : 'Le serveur a refusé la lecture audio (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final value = decoded['audio_url'];
+      final uri = value is String ? Uri.tryParse(value) : null;
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        throw const FormatException('Unsafe audio playback URL');
+      }
+      return value as String;
+    } on Object {
+      throw const ContributionSyncException('Adresse de lecture audio invalide.');
+    }
+  }
+
+  Future<void> submitReviewVote({
+    required String taskId,
+    required String decision,
+    String comment = '',
+  }) async {
+    if (!const ['approve', 'reject', 'needs_revision'].contains(decision) ||
+        comment.trim().length > 1000) {
+      throw const ContributionSyncException('Vote de vérification invalide.');
+    }
+    final uri = _baseUri.resolve(
+      '/v1/reviews/${Uri.encodeComponent(taskId)}/votes',
+    );
+    late final http.Response response;
+    try {
+      response = await _client.post(
+        uri,
+        headers: await _authHeaders(),
+        body: jsonEncode({'decision': decision, 'comment': comment.trim()}),
+      ).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const ContributionSyncException('L’envoi du vote a expiré. Recharge la file avant de réessayer.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible d’envoyer le vote.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = switch (response.statusCode) {
+        403 => 'Tu ne peux pas vérifier ta propre contribution.',
+        404 => 'Cette tâche n’est plus disponible.',
+        409 => 'Un vote a déjà été enregistré ou la tâche est clôturée.',
+        _ => 'Le serveur a refusé le vote (HTTP ${response.statusCode}).',
+      };
+      throw ContributionSyncException(message, statusCode: response.statusCode);
+    }
+  }
+
   Future<void> close() async {
     _client.close();
     _ownedAuthApi?.close();
