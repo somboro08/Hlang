@@ -326,6 +326,8 @@ func (w *DeletionWorker) eraseApplicationData(ctx context.Context, accountID str
 		`DELETE FROM linguistic_senses WHERE created_by = $1::uuid`,
 		`DELETE FROM linguistic_variants WHERE contributor_id = $1::uuid`,
 		`DELETE FROM linguistic_relations WHERE created_by = $1::uuid`,
+		`DELETE FROM linguistic_relation_proposals WHERE created_by = $1::uuid`,
+		`UPDATE linguistic_relation_proposals SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
 		`UPDATE linguistic_items SET created_by = NULL WHERE created_by = $1::uuid`,
 		`UPDATE language_learning_units
 			SET created_by = NULL, reviewed_by = NULL
