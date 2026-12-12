@@ -208,8 +208,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                               _selectedLanguageCode = selected;
                               _selectedCategoryId = null;
                               _categoriesFuture = _repository.listCategories(languageCode: selected);
-                              _refreshItems();
                             });
+                            _refreshItems();
                             unawaited(_persistExploreField('languageCode', selected));
                           });
                         }
