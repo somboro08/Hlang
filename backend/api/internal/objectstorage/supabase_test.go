@@ -14,7 +14,7 @@ func TestSupabasePutAndDeleteUsePrivateObjectEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.URL.Path != "/storage/v1/object/hlang-audio/user-audio/a.wav" { t.Fatalf("unexpected path: %s", r.URL.Path) }
-		if r.Header.Get("apikey") != "secret-test" || r.Header.Get("Authorization") != "Bearer secret-test" { t.Fatal("missing server credentials") }
+		if r.Header.Get("apikey") != "secret-test" || r.Header.Get("Authorization") != "" { t.Fatal("API key must be sent only in the apikey header") }
 		if r.Method == http.MethodPost {
 			if r.Header.Get("Content-Type") != "audio/wav" || r.Header.Get("x-upsert") != "false" { t.Fatal("invalid upload headers") }
 			body, _ := io.ReadAll(r.Body)
