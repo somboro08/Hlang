@@ -66,7 +66,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`007` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` enforces one speaker profile per authenticated Hlang account. Migration `007_audio_upload_pipeline.sql` adds the idempotent audio-upload metadata. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`008` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` enforces one speaker profile per authenticated Hlang account. Migration `007_audio_upload_pipeline.sql` adds the idempotent audio-upload metadata. Migration `008_pin_trigger_search_paths.sql` hardens trigger-function search paths. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
@@ -83,7 +83,7 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The Hlang Supabase project has migrations `001`–`007` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation and community-review task creation are implemented. Before end-to-end use, create the private Storage bucket and configure the Go service's server-only Storage credentials on Render. Also verify the Email provider and asymmetric JWT signing key, deploy the updated Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, alignment write endpoints, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
+The Hlang Supabase project has migrations `001`–`008` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation and community-review task creation are implemented. Before end-to-end use, create the private Storage bucket and configure the Go service's server-only Storage credentials on Render. Also verify the Email provider and asymmetric JWT signing key, deploy the updated Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, alignment write endpoints, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
 
