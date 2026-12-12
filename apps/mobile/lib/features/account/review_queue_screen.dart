@@ -26,6 +26,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
   List<RelationProposal> _relations = [];
   bool _loading = true;
   String? _error;
+  String? _relationError;
   String? _busyId;
 
   @override
@@ -45,31 +46,40 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     super.dispose();
   }
 
+  Future<T?> _safeLoad<T>(
+    Future<T> request,
+    void Function(String message) onError,
+  ) async {
+    try {
+      return await request;
+    } on Object catch (error) {
+      onError(error.toString());
+      return null;
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
+      _relationError = null;
     });
-    try {
-      final result = await Future.wait([
-        _api.oralQueue(),
-        _api.imageQueue(),
-        _relationApi.reviewQueue(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _oral = result[0] as List<OralTraditionRecord>;
-        _images = result[1] as List<MediaAssetRecord>;
-        _relations = result[2] as List<RelationProposal>;
-        _loading = false;
-      });
-    } on Exception catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error.toString();
-        _loading = false;
-      });
-    }
+    String? coreError;
+    String? relationError;
+    final result = await Future.wait([
+      _safeLoad(_api.oralQueue(), (message) => coreError ??= message),
+      _safeLoad(_api.imageQueue(), (message) => coreError ??= message),
+      _safeLoad(_relationApi.reviewQueue(), (message) => relationError = message),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _oral = result[0] as List<OralTraditionRecord>? ?? [];
+      _images = result[1] as List<MediaAssetRecord>? ?? [];
+      _relations = result[2] as List<RelationProposal>? ?? [];
+      _error = _oral.isEmpty && _images.isEmpty ? coreError : null;
+      _relationError = relationError;
+      _loading = false;
+    });
   }
 
   Future<String?> _reviewNote(String title, String action) async {
@@ -374,7 +384,17 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
                   children: [
                     _queue(_oral.map(_oralCard).toList(), 'Aucun contenu oral à vérifier.'),
                     _queue(_images.map(_imageCard).toList(), 'Aucune image à modérer.'),
-                    _queue(_relations.map(_relationCard).toList(), 'Aucune relation à vérifier.'),
+                    _relationError == null
+                        ? _queue(_relations.map(_relationCard).toList(), 'Aucune relation à vérifier.')
+                        : _queue([
+                            Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Text(
+                                'La file des relations est indisponible pour le moment : $_relationError',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ], 'Aucune relation à vérifier.'),
                   ],
                 ),
     );
