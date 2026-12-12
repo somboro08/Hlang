@@ -50,12 +50,17 @@ jobs:
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: gradle/actions/setup-gradle@v4
       - name: Build Android debug APK
+        env:
+          HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         run: |
           # Maven Central can temporarily throttle hosted runners (HTTP 429).
           # Retry with backoff; do not change dependency versions for a transient registry outage.
           for attempt in 1 2 3; do
-            if flutter build apk --debug; then
+            if flutter build apk --debug \\
+              --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com \\
+              --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co \\
+              --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY="$HLANG_SUPABASE_PUBLISHABLE_KEY"; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -93,4 +98,10 @@ jobs:
         run: flutter pub get
       - name: Build iOS without code signing
         if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
-        run: flutter build ios --no-codesign
+        env:
+          HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build ios --no-codesign \\
+            --dart-define=HLANG_API_BASE_URL=https://hlang.onrender.com \\
+            --dart-define=HLANG_SUPABASE_URL=https://yeocimdvrjseybsfxlll.supabase.co \\
+            --dart-define=HLANG_SUPABASE_PUBLISHABLE_KEY="$HLANG_SUPABASE_PUBLISHABLE_KEY"
