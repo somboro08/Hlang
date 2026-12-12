@@ -47,4 +47,18 @@ void main() {
     await api.decideOral('record-1', approve: false, note: 'Traduction à revoir');
     api.close();
   });
+
+  test('rejects non-HTTPS reviewer image preview URLs', () async {
+    final api = ReviewApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'reviewer-token',
+      client: MockClient((_) async =>
+          http.Response(jsonEncode({'image_url': 'http://untrusted.example/image'}), 200)),
+    );
+    await expectLater(
+      api.reviewImageUrl('asset-1'),
+      throwsA(isA<ReviewApiException>()),
+    );
+    api.close();
+  });
 }

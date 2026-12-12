@@ -62,4 +62,35 @@ void main() {
     expect(calls, contains('POST /v1/me/media/images/asset-1/complete'));
     api.close();
   });
+
+  test('rejects non-HTTPS signed upload URLs', () {
+    expect(
+      () => MediaUploadTicket.fromJson({
+        'asset': {'id': 'asset-2'},
+        'upload_url': 'http://untrusted.example/upload',
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects signed upload URLs containing user information', () {
+    expect(
+      () => MediaUploadTicket.fromJson({
+        'asset': {'id': 'asset-2'},
+        'upload_url': 'https://user:password@storage.example/upload',
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test('rejects non-HTTPS image preview URLs', () async {
+    final api = MediaAssetApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'token',
+      client: MockClient((_) async =>
+          http.Response(jsonEncode({'image_url': 'http://untrusted.example/image'}), 200)),
+    );
+    await expectLater(api.imageUrl('asset-3'), throwsA(isA<MediaAssetApiException>()));
+    api.close();
+  });
 }
