@@ -18,6 +18,30 @@ class MediaUploadTicket {
       );
 }
 
+class MediaAssetRecord {
+  const MediaAssetRecord({
+    required this.id,
+    required this.status,
+    required this.mimeType,
+    required this.fileSizeBytes,
+    this.oralTraditionId,
+  });
+
+  final String id;
+  final String status;
+  final String mimeType;
+  final int fileSizeBytes;
+  final String? oralTraditionId;
+
+  factory MediaAssetRecord.fromJson(Map<String, dynamic> json) => MediaAssetRecord(
+        id: json['id'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        mimeType: json['mime_type'] as String? ?? '',
+        fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt() ?? 0,
+        oralTraditionId: json['oral_tradition_id'] as String?,
+      );
+}
+
 class MediaAssetApiException implements Exception {
   const MediaAssetApiException(this.message, {this.statusCode});
   final String message;
@@ -38,6 +62,19 @@ class MediaAssetApi {
   final MediaAccessToken _accessToken;
   final http.Client _client;
   final Uri _baseUri;
+
+  Future<List<MediaAssetRecord>> listMine() async {
+    final payload = await _request('GET', '/v1/me/media/images');
+    final raw = payload['assets'];
+    if (raw is! List) throw const MediaAssetApiException('Liste des images invalide.');
+    return raw
+        .map((item) => MediaAssetRecord.fromJson(Map<String, dynamic>.from(item as Map)))
+        .toList(growable: false);
+  }
+
+  Future<void> deleteAsset(String assetId) async {
+    await _request('DELETE', '/v1/me/media/images/$assetId');
+  }
 
   Future<MediaUploadTicket> createUpload({
     required String oralTraditionId,
