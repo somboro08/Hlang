@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"crypto/sha256"
 	"encoding/hex"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
