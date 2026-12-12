@@ -138,7 +138,9 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
                             if (snapshot.hasError) {
                               return const Center(child: Text('Recherche indisponible. Réessaie.'));
                             }
-                            final items = snapshot.data?.page.items ?? const <CorpusItem>[];
+                            final items = (snapshot.data?.page.items ?? const <CorpusItem>[])
+                                .where((item) => item.id != detail.item.id)
+                                .toList(growable: false);
                             if (items.isEmpty) {
                               return const Center(child: Text('Aucune entrée publique trouvée.'));
                             }
