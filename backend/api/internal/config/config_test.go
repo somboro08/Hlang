@@ -97,3 +97,16 @@ func TestLoadAcceptsResendPasswordRecoveryConfiguration(t *testing.T) {
 		t.Fatalf("unexpected email config: %+v", cfg)
 	}
 }
+
+func TestLoadRequiresSupabaseAdminForOIDCAccountLifecycle(t *testing.T) {
+	t.Setenv("PORT", "8080")
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("OIDC_ISSUER", "https://project.supabase.co/auth/v1")
+	t.Setenv("OIDC_AUDIENCE", "authenticated")
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("OIDC deployments must configure Supabase Auth Admin and Storage")
+	}
+}
