@@ -1,0 +1,95 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hlang_mobile/core/api/privacy_api.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  test('loads privacy request history', () async {
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'token',
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/v1/me/privacy-requests');
+        return http.Response(
+          jsonEncode({
+            'requests': [
+              {
+                'id': 'request-1',
+                'request_type': 'deletion',
+                'status': 'requested',
+                'requested_at': '2026-12-12T10:00:00Z',
+              }
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final requests = await api.listRequests();
+    expect(requests, hasLength(1));
+    expect(requests.single.requestType, 'deletion');
+    expect(requests.single.status, 'requested');
+    api.close();
+  });
+
+  test('creates a deletion request without deleting the account client-side', () async {
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'token',
+      client: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/v1/me/privacy-requests');
+        expect(jsonDecode(request.body), {'request_type': 'deletion'});
+        return http.Response(
+          jsonEncode({
+            'id': 'request-2',
+            'request_type': 'deletion',
+            'status': 'requested',
+            'requested_at': '2026-12-12T11:00:00Z',
+          }),
+          202,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final request = await api.createRequest('deletion');
+    expect(request.status, 'requested');
+    api.close();
+  });
+
+  test('rejects duplicate open requests with a useful conflict', () async {
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'token',
+      client: MockClient((_) async => http.Response('', 409)),
+    );
+    await expectLater(
+      api.createRequest('export'),
+      throwsA(isA<PrivacyApiException>().having((e) => e.statusCode, 'statusCode', 409)),
+    );
+    api.close();
+  });
+
+  test('fetches the authenticated personal data export', () async {
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'token',
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/v1/me/export');
+        return http.Response(
+          jsonEncode({'format': 'hlang-user-export-v1', 'translations': []}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final export = await api.exportMyData();
+    expect(export['format'], 'hlang-user-export-v1');
+    api.close();
+  });
+}
