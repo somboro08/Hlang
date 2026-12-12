@@ -77,6 +77,18 @@ class PrivacyApi {
     return PrivacyRequestRecord.fromJson(payload);
   }
 
+  Future<PrivacyRequestRecord> confirmDeletion(String requestId) async {
+    if (requestId.length != 36) {
+      throw const PrivacyApiException('Identifiant de demande invalide.');
+    }
+    final payload = await _request(
+      'POST',
+      '/v1/me/privacy-requests/$requestId/confirm-deletion',
+      body: {'confirmation': 'SUPPRIMER'},
+    );
+    return PrivacyRequestRecord.fromJson(payload);
+  }
+
   Future<Map<String, dynamic>> exportMyData() =>
       _request('GET', '/v1/me/export');
 
