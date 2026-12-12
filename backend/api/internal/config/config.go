@@ -32,7 +32,7 @@ func Load() (Config, error) {
 	}
 	if cfg.Port == "" { cfg.Port = "8080" }
 	if cfg.Environment == "" { cfg.Environment = "development" }
-	if cfg.AudioBucket == "" { cfg.AudioBucket = "hlang-audio-private" }
+	if cfg.AudioBucket == "" { cfg.AudioBucket = "hlang-audio" }
 	port, err := strconv.Atoi(cfg.Port)
 	if err != nil || port < 1 || port > 65535 { return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535") }
 	if (cfg.OIDCIssuer == "") != (cfg.OIDCAudience == "") {
