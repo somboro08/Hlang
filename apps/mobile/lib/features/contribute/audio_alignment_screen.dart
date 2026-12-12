@@ -100,7 +100,19 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
   Future<void> _addSegment() async {
     final start = _pendingStartMs;
     final end = _positionMs;
-    if (start == null || end <= start) {
+    if (widget.durationMs < 1 || end > widget.durationMs) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La durée de cet enregistrement est invalide. Recharge-le avant de continuer.')),
+      );
+      return;
+    }
+    if (_segments.length >= 300) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La limite de 300 segments par enregistrement est atteinte.')),
+      );
+      return;
+    }
+    if (start == null || start < 0 || end <= start || end > widget.durationMs) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Marque d’abord le début, puis la fin du segment.')),
       );
@@ -189,11 +201,35 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
 
   Future<void> _save() async {
     if (_segments.isEmpty || _saving) return;
+    final ordered = [..._segments]
+      ..sort((a, b) => (a['start_ms'] as int).compareTo(b['start_ms'] as int));
+    var previousEnd = 0;
+    final valid = widget.durationMs > 0 &&
+        ordered.length <= 300 &&
+        ordered.every((segment) {
+          final start = segment['start_ms'] as int? ?? -1;
+          final end = segment['end_ms'] as int? ?? -1;
+          final text = (segment['text'] as String? ?? '').trim();
+          final language = segment['language_code'] as String? ?? widget.languageCode;
+          final currentValid = start >= 0 &&
+              end > start &&
+              end <= widget.durationMs &&
+              start >= previousEnd &&
+              text.isNotEmpty &&
+              text.length <= 1000 &&
+              language == widget.languageCode;
+          previousEnd = end;
+          return currentValid;
+        });
+    if (!valid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Certains segments sont invalides : vérifie les durées, les chevauchements et les textes.')),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final payload = <Map<String, dynamic>>[];
-      final ordered = [..._segments]
-        ..sort((a, b) => (a['start_ms'] as int).compareTo(b['start_ms'] as int));
       for (var i = 0; i < ordered.length; i++) {
         payload.add({
           'segment_index': i,
