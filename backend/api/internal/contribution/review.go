@@ -49,7 +49,7 @@ func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, lim
 			rt.id::text,
 			CASE WHEN rt.audio_contribution_id IS NULL THEN 'translation' ELSE 'audio' END,
 			COALESCE(rt.audio_contribution_id, rt.translation_id)::text,
-			COALESCE(li.text, tr.text, ''),
+			COALESCE(li.text, tr.text, ac.target_text, ac.source_text, ''),
 			rt.required_votes,
 			rt.created_at,
 			rt.due_at
