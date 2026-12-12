@@ -3,6 +3,7 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 
 import '../../core/api/corpus_api.dart';
 import '../../core/api/learning_api.dart';
+import '../../core/api/learning_repository.dart';
 import '../../core/theme/hlang_theme.dart';
 
 class LearnScreen extends StatefulWidget {
@@ -23,7 +24,7 @@ class _LearnScreenState extends State<LearnScreen> {
   };
 
   late final CorpusApi _corpusApi;
-  late final LearningApi _learningApi;
+  late final LearningRepository _learningRepository;
   late Future<List<CorpusLanguage>> _languagesFuture;
   Future<List<LearningUnit>>? _unitsFuture;
   Future<LearningReference>? _referenceFuture;
@@ -35,7 +36,7 @@ class _LearnScreenState extends State<LearnScreen> {
   void initState() {
     super.initState();
     _corpusApi = CorpusApi();
-    _learningApi = LearningApi();
+    _learningRepository = LearningRepository(api: LearningApi());
     _languagesFuture = _corpusApi.listLanguages();
     _refresh();
   }
@@ -44,12 +45,12 @@ class _LearnScreenState extends State<LearnScreen> {
     final language = _languageCode;
     final type = _selectedType;
     final level = _selectedLevel;
-    final units = _learningApi.listUnits(
+    final units = _learningRepository.listUnits(
       languageCode: language,
       type: type,
       level: level,
     );
-    final reference = _learningApi.getReference(languageCode: language);
+    final reference = _learningRepository.getReference(languageCode: language);
     setState(() {
       _unitsFuture = units;
       _referenceFuture = reference;
@@ -59,7 +60,7 @@ class _LearnScreenState extends State<LearnScreen> {
   @override
   void dispose() {
     _corpusApi.close();
-    _learningApi.close();
+    _learningRepository.close();
     super.dispose();
   }
 
@@ -252,7 +253,7 @@ class _LearnScreenState extends State<LearnScreen> {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => LearningUnitDetailScreen(
                   unit: unit,
-                  api: _learningApi,
+                  repository: _learningRepository,
                 ),
               )),
             ),
@@ -378,9 +379,9 @@ class _LearnScreenState extends State<LearnScreen> {
 }
 
 class LearningUnitDetailScreen extends StatefulWidget {
-  const LearningUnitDetailScreen({required this.unit, required this.api, super.key});
+  const LearningUnitDetailScreen({required this.unit, required this.repository, super.key});
   final LearningUnit unit;
-  final LearningApi api;
+  final LearningRepository repository;
 
   @override
   State<LearningUnitDetailScreen> createState() => _LearningUnitDetailScreenState();
@@ -395,7 +396,7 @@ class _LearningUnitDetailScreenState extends State<LearningUnitDetailScreen> {
     _unitFuture = _load();
   }
 
-  Future<LearningUnit> _load() => widget.api.getUnit(
+  Future<LearningUnit> _load() => widget.repository.getUnit(
     languageCode: widget.unit.languageCode,
     slug: widget.unit.slug,
   );
