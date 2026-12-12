@@ -175,6 +175,42 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 					SELECT source_reference_id FROM oral_tradition_records WHERE contributor_id = $1::uuid AND source_reference_id IS NOT NULL
 				)
 			), '[]'::jsonb),
+			'dialects', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM dialects x
+				WHERE x.id IN (
+					SELECT dialect_id FROM linguistic_senses WHERE created_by = $1::uuid AND dialect_id IS NOT NULL
+					UNION SELECT dialect_id FROM translations WHERE contributor_id = $1::uuid AND dialect_id IS NOT NULL
+					UNION SELECT dialect_id FROM linguistic_examples WHERE contributor_id = $1::uuid AND dialect_id IS NOT NULL
+					UNION SELECT dialect_id FROM linguistic_variants WHERE contributor_id = $1::uuid AND dialect_id IS NOT NULL
+					UNION SELECT dialect_id FROM oral_tradition_records WHERE contributor_id = $1::uuid AND dialect_id IS NOT NULL
+				)
+			), '[]'::jsonb),
+			'orthographies', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM orthographies x
+				WHERE x.id IN (
+					SELECT orthography_id FROM translations WHERE contributor_id = $1::uuid AND orthography_id IS NOT NULL
+					UNION SELECT orthography_id FROM linguistic_variants WHERE contributor_id = $1::uuid AND orthography_id IS NOT NULL
+					UNION SELECT orthography_id FROM language_learning_units WHERE created_by = $1::uuid AND orthography_id IS NOT NULL
+				)
+			), '[]'::jsonb),
+			'language_graphemes', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sort_order, x.id)
+				FROM language_graphemes x
+				WHERE x.orthography_id IN (
+					SELECT orthography_id FROM language_learning_units WHERE created_by = $1::uuid AND orthography_id IS NOT NULL
+					UNION SELECT orthography_id FROM translations WHERE contributor_id = $1::uuid AND orthography_id IS NOT NULL
+				)
+			), '[]'::jsonb),
+			'orthography_rules', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sort_order, x.id)
+				FROM orthography_rules x
+				WHERE x.orthography_id IN (
+					SELECT orthography_id FROM language_learning_units WHERE created_by = $1::uuid AND orthography_id IS NOT NULL
+					UNION SELECT orthography_id FROM translations WHERE contributor_id = $1::uuid AND orthography_id IS NOT NULL
+				)
+			), '[]'::jsonb),
 			'audio_contributions', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
 				FROM audio_contributions x WHERE x.contributor_id = $1::uuid
