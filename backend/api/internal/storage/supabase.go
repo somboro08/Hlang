@@ -3,6 +3,8 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -70,9 +72,9 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
-func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, error) {
+func (s *Supabase) VerifyObject(ctx context.Context, objectKey string, expectedSize int64, expectedChecksum string) (bool, error) {
 	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.baseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+path, nil)
 	if err != nil { return false, err }
 	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
 	req.Header.Set("apikey", s.serviceKey)
@@ -81,9 +83,17 @@ func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, er
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound { return false, nil }
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return false, fmt.Errorf("Supabase Storage object verification failed (status %d)", resp.StatusCode)
 	}
-	return true, nil
+	if contentType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])); contentType != "" && contentType != "audio/wav" && contentType != "application/octet-stream" {
+		return false, nil
+	}
+	hasher := sha256.New()
+	size, err := io.Copy(hasher, io.LimitReader(resp.Body, expectedSize+1))
+	if err != nil { return false, err }
+	if size != expectedSize { return false, nil }
+	return hex.EncodeToString(hasher.Sum(nil)) == expectedChecksum, nil
 }
 
 func escapeObjectKey(key string) string {
