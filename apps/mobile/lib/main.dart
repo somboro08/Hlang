@@ -27,6 +27,12 @@ DraftSession _createContributionDraft(DraftRepository repository) => DraftSessio
         'audioSampleRateHz': DraftFieldDefinition(id: 'audioSampleRateHz'),
         'audioChannels': DraftFieldDefinition(id: 'audioChannels'),
         'audioMimeType': DraftFieldDefinition(id: 'audioMimeType'),
+        'audioConsentCommunityPlayback': DraftFieldDefinition(id: 'audioConsentCommunityPlayback'),
+        'audioConsentResearch': DraftFieldDefinition(id: 'audioConsentResearch'),
+        'audioConsentModelTraining': DraftFieldDefinition(id: 'audioConsentModelTraining'),
+        'audioConsentPublicDistribution': DraftFieldDefinition(id: 'audioConsentPublicDistribution'),
+        'audioConsentVersion': DraftFieldDefinition(id: 'audioConsentVersion'),
+        'audioConsentUpdatedAt': DraftFieldDefinition(id: 'audioConsentUpdatedAt'),
       },
     );
 
