@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,12 +21,14 @@ import (
 	"hlang/backend/api/internal/corpus"
 	"hlang/backend/api/internal/contribution"
 	"hlang/backend/api/internal/profile"
+	"hlang/backend/api/internal/objectstorage"
 )
 
 type Dependencies struct {
 	Logger *slog.Logger
 	DB *pgxpool.Pool
 	AuthVerifier auth.TokenVerifier
+	AudioStore objectstorage.Store
 }
 type Router struct {
 	logger *slog.Logger
@@ -32,12 +37,13 @@ type Router struct {
 	profiles *profile.Repository
 	consents *contribution.Repository
 	verifier auth.TokenVerifier
+	audioStore objectstorage.Store
 }
 
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil { logger = slog.Default() }
-	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier}
+	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStore:deps.AudioStore}
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
 		r.profiles = profile.NewRepository(deps.DB)
@@ -57,6 +63,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
+		mux.Handle("POST /v1/audio", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitAudio)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -293,6 +300,95 @@ func (r *Router) submitTranslation(w http.ResponseWriter, req *http.Request) {
 	default:
 		writeJSON(w, http.StatusCreated, result)
 	}
+}
+
+
+func (r *Router) submitAudio(w http.ResponseWriter, req *http.Request) {
+	if r.db == nil || r.audioStore == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_unavailable"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+
+	file, header, err := parseMultipartFile(req, w)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload"})
+		return
+	}
+	defer file.Close()
+	if req.MultipartForm != nil { defer req.MultipartForm.RemoveAll() }
+	if filepath.Ext(strings.ToLower(header.Filename)) != ".wav" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"wav_file_required"})
+		return
+	}
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(header.Header.Get("Content-Type"), ";")[0]))
+	if contentType != "audio/wav" && contentType != "audio/x-wav" && contentType != "application/octet-stream" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"wav_file_required"})
+		return
+	}
+	itemID, translationID, err := validAudioRequestFields(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_item_or_translation_id_required"})
+		return
+	}
+	metadata, content, err := inspectUploadedWAV(file, header.Size)
+	if err != nil {
+		code := "invalid_wav_file"
+		switch err.Error() {
+		case "invalid_audio_file_size": code = "invalid_audio_file_size"
+		case "invalid_wav_header": code = "invalid_wav_header"
+		case "unsupported_audio_format": code = "unsupported_audio_format"
+		case "audio_duration_out_of_range": code = "audio_duration_out_of_range"
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":code})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio contributor profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_upload_audio"})
+		return
+	}
+	randomID := make([]byte, 16)
+	if _, err := rand.Read(randomID); err != nil {
+		r.logger.Error("generate audio object key failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_upload_audio"})
+		return
+	}
+	objectKey := profileResult.ID + "/audio/" + hex.EncodeToString(randomID) + ".wav"
+	if err := r.audioStore.Put(ctx, objectKey, content, "audio/wav"); err != nil {
+		r.logger.Error("upload audio object failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"audio_storage_upload_failed"})
+		return
+	}
+	result, err := r.consents.SubmitAudio(ctx, profileResult.ID, itemID, translationID, objectKey, metadata)
+	if err != nil {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if cleanupErr := r.audioStore.Delete(cleanupCtx, objectKey); cleanupErr != nil {
+			r.logger.Error("orphaned audio object cleanup failed", "error", cleanupErr, "object_key", objectKey)
+		}
+		cleanupCancel()
+		if errors.Is(err, contribution.ErrAudioTargetUnavailable) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_target_not_found"})
+			return
+		}
+		if errors.Is(err, contribution.ErrInvalidAudioTarget) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_target"})
+			return
+		}
+		r.logger.Error("persist audio contribution failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_register_audio"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, result)
 }
 
 func (r *Router) listLanguages(w http.ResponseWriter, req *http.Request) {
