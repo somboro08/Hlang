@@ -24,7 +24,7 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 - Accueil et exploration alimentés par l'API Go (`GET /v1/items`). `HLANG_API_BASE_URL` configure l'API ; `10.0.2.2` correspond à l'émulateur Android.
 - Fiches lexicales avec sens, traductions acceptées et exemples ; les propositions non validées ne sont pas présentées comme des faits.
 - Formulaire de contribution avec sauvegarde de brouillon Continuum et checkpoint au passage en arrière-plan.
-- Capture audio locale en WAV PCM, mono, 16 kHz, durée de 0,5 à 120 secondes et taille maximale de 20 Mio. Contrôle du conteneur WAV, du format, de la durée et calcul SHA-256.
+- Capture audio locale en WAV PCM, mono, 16 kHz, durée de 0,5 à 120 secondes et taille maximale de 12 Mio. Contrôle du conteneur WAV, du format, de la durée et calcul SHA-256.
 - Lecture, reprise du brouillon et suppression de l'enregistrement local. Lors de la restauration, le fichier est contrôlé et son empreinte, sa taille et sa durée sont comparées aux métadonnées du brouillon.
 - Les fichiers audio restent dans le stockage privé de l'application. Continuum conserve uniquement leur chemin et leurs métadonnées, jamais les octets audio. Les chemins sont confinés au répertoire privé, y compris en présence de liens symboliques.
 - Consentement audio granulaire par finalité : écoute communautaire, recherche scientifique, entraînement de modèles IA et diffusion publique. Chaque choix est désactivé par défaut, sauvegardé avec version et horodatage, puis synchronisé avec Go. Les changements hors ligne restent dans une file ordonnée Continuum et sont retentés à la réouverture de l’écran de contribution ou au prochain changement.
@@ -46,13 +46,13 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 
 L'envoi audio utilise un UUID stable, une URL signée à usage unique et des checkpoints Continuum. Après une interruption, le même identifiant permet de reprendre ou de reconnaître un objet déjà transféré. Le serveur contrôle le fichier et crée la tâche de vérification après confirmation. L'onglet **Vérifier** affiche les tâches ouvertes, récupère une URL de lecture privée de courte durée et transmet les votes à l'API Go. La règle anti-auto-vérification est appliquée côté serveur et en base.
 
-Le bucket Storage configuré par défaut côté API est `hlang-audio`. Il doit rester privé, autoriser `audio/wav` et accepter les fichiers jusqu'à la limite définie dans Supabase (20 Mio recommandés).
+Le bucket Storage configuré par défaut côté API est `hlang-audio`. Il doit rester privé, autoriser `audio/wav` et accepter les fichiers jusqu'à la limite définie dans Supabase (12 Mio maximum).
 
 La compilation mobile et les tests doivent rester verts avant toute livraison. Les données de démonstration ne sont pas des données linguistiques validées.
 
 ## Configuration Storage côté serveur
 
-Créer dans Supabase un bucket **privé** `hlang-audio-private`, avec une limite de 20 Mio et le type `audio/wav` autorisé. Sur Render, configurer `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `HLANG_AUDIO_BUCKET` sur le service Go. La clé service-role reste strictement côté serveur.
+Le bucket Supabase existant **privé** `hlang-audio` est configuré avec une limite de 12 Mio et le type `audio/wav` autorisé. Ne pas créer un second bucket. Sur Render, configurer `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `HLANG_AUDIO_BUCKET` sur le service Go. La clé service-role reste strictement côté serveur.
 
 Appliquer `backend/database/migrations/007_audio_upload_pipeline.sql` après les migrations précédentes avant d'activer les routes audio.
 
