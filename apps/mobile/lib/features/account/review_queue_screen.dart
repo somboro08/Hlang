@@ -24,6 +24,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
   List<OralTraditionRecord> _oral = [];
   List<MediaAssetRecord> _images = [];
   List<RelationProposal> _relations = [];
+  final Map<String, Future<Uri>> _imageUrlFutures = {};
   bool _loading = true;
   String? _error;
   String? _relationError;
@@ -63,6 +64,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
       _loading = true;
       _error = null;
       _relationError = null;
+      _imageUrlFutures.clear();
     });
     String? coreError;
     String? relationError;
@@ -282,8 +284,17 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
             Text('${(asset.fileSizeBytes / 1024).round()} Ko · ${asset.status}'),
             const SizedBox(height: 10),
             FutureBuilder<Uri>(
-              future: _api.reviewImageUrl(asset.id),
+              future: _imageUrlFutures.putIfAbsent(
+                asset.id,
+                () => _api.reviewImageUrl(asset.id),
+              ),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const SizedBox(
+                    height: 100,
+                    child: Center(child: Text('Aperçu indisponible. Réessaie en actualisant la file.')),
+                  );
+                }
                 if (!snapshot.hasData) {
                   return const SizedBox(height: 100, child: Center(child: CircularProgressIndicator()));
                 }
