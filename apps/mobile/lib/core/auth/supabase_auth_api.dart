@@ -125,8 +125,95 @@ class SupabaseAuthApi {
 
   Future<void> requestPasswordReset({required String email}) async {
     final normalizedEmail = email.trim();
-    if (normalizedEmail.length > 254 ||
-        !RegExp(r'^[^\\s@]+@[^\\s@]+\\.[^\\s@]+
+    if (!_isValidEmail(normalizedEmail)) {
+      throw const SupabaseAuthException('Adresse e-mail invalide.');
+    }
+    late final http.Response response;
+    try {
+      final request = http.Request(
+        'POST',
+        Uri.parse(ApiConfig.baseUrl).resolve('/v1/auth/password-reset'),
+      )
+        ..headers.addAll({
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        })
+        ..body = jsonEncode({'email': normalizedEmail});
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw const SupabaseAuthException('Le service d’e-mail ne répond pas.');
+    } on Exception {
+      throw const SupabaseAuthException('Impossible de joindre le service de réinitialisation.');
+    }
+    if (response.statusCode != 202) {
+      throw SupabaseAuthException(
+        response.statusCode == 503
+            ? 'La réinitialisation est momentanément indisponible.'
+            : 'Impossible de demander la réinitialisation.',
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
+  Future<void> resetPasswordWithOtp({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    final normalizedEmail = email.trim();
+    final normalizedToken = token.trim();
+    if (!_isValidEmail(normalizedEmail)) {
+      throw const SupabaseAuthException('Adresse e-mail invalide.');
+    }
+    if (normalizedToken.length < 6 || normalizedToken.length > 12 ||
+        normalizedToken.contains(RegExp('[^0-9]'))) {
+      throw const SupabaseAuthException('Le code de vérification est invalide.');
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      throw const SupabaseAuthException('Le nouveau mot de passe doit contenir entre 8 et 128 caractères.');
+    }
+    final payload = await _send('verify', body: {
+      'type': 'recovery',
+      'email': normalizedEmail,
+      'token': normalizedToken,
+    });
+    final credentials = _credentialsFrom(payload);
+    if (credentials == null) {
+      throw const SupabaseAuthException('Le code est invalide ou expiré.');
+    }
+    await _tokenStore.save(credentials);
+    late final http.Response response;
+    try {
+      final request = http.Request('PUT', _authUri('user'))
+        ..headers.addAll({
+          ..._headers,
+          'Authorization': 'Bearer ${credentials.accessToken}',
+        })
+        ..body = jsonEncode({'password': newPassword});
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw const SupabaseAuthException('Le service de compte ne répond pas.');
+    } on Exception {
+      throw const SupabaseAuthException('Impossible de mettre à jour le mot de passe.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final error = _decodeError(response.bodyBytes);
+      throw SupabaseAuthException(error.message, statusCode: response.statusCode, code: error.code);
+    }
+  }
+
+  bool _isValidEmail(String email) {
+    final at = email.indexOf('@');
+    return email.length <= 254 &&
+        at > 0 &&
+        at == email.lastIndexOf('@') &&
+        at < email.length - 3 &&
+        email.indexOf('.', at) > at + 1 &&
+        !email.contains(' ');
+  }
+
   /// Transient network errors preserve the current refresh token for retry.
   Future<String> requireAccessToken({DateTime? now}) async {
     final credentials = await _tokenStore.read();
