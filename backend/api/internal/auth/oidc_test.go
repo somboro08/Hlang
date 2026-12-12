@@ -46,3 +46,30 @@ func TestRequireIdentityRejectsVerifierFailure(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized { t.Fatalf("status=%d", rec.Code) }
 }
+
+
+func TestTrustedRolesAllowOnlyKnownSignedRoles(t *testing.T) {
+	got := trustedRoles("language_admin", []string{"language_author", "language_author", "superuser", "language_reviewer"})
+	want := []string{"language_admin", "language_author", "language_reviewer"}
+	if len(got) != len(want) { t.Fatalf("roles = %#v, want %#v", got, want) }
+	for i := range want { if got[i] != want[i] { t.Fatalf("roles = %#v, want %#v", got, want) } }
+}
+
+func TestRequireAnyRole(t *testing.T) {
+	called := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })
+	handler := RequireIdentity(stubVerifier{identity:&Identity{Issuer:"https://issuer.example", Subject:"subject", Roles:[]string{"language_author"}}}, RequireAnyRole("language_author", "language_admin")(next))
+	req := httptest.NewRequest(http.MethodPost, "/v1/editorial", nil)
+	req.Header.Set("Authorization", "Bearer valid")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent || !called { t.Fatalf("authorized role: status=%d called=%v", rec.Code, called) }
+
+	called = false
+	handler = RequireIdentity(stubVerifier{identity:&Identity{Issuer:"https://issuer.example", Subject:"subject"}}, RequireAnyRole("language_author")(next))
+	req = httptest.NewRequest(http.MethodPost, "/v1/editorial", nil)
+	req.Header.Set("Authorization", "Bearer valid")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || called { t.Fatalf("missing role: status=%d called=%v", rec.Code, called) }
+}
