@@ -27,6 +27,7 @@ type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
 	CreateSignedDownload(context.Context, string, int) (string, error)
 	ObjectExists(context.Context, string) (bool, error)
+	DeleteAudioObject(context.Context, string) error
 	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
 
@@ -118,6 +119,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/review/media/images/{id}/url", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.getReviewMediaAssetURL))))
 		mux.Handle("GET /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyPrivacyRequests)))
 		mux.Handle("POST /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyPrivacyRequest)))
+		mux.Handle("POST /v1/me/privacy-requests/{id}/confirm-deletion", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.confirmMyAccountDeletion)))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
