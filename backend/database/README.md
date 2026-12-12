@@ -50,8 +50,8 @@ La revue peut se conclure par `accepted`, `rejected` ou `needs_revision`. Une de
 
 ## Limites assumées de cette première migration
 
-Les contributions audio, profils de locuteurs et consentements, votes de revue, tâches de validation, alignements temporels, segmentation de documents et versions exportables du corpus ne sont pas encore créés. Ils feront l'objet de migrations séparées afin de conserver un historique lisible et des règles métier testables.
+Les tables de contributions audio, profils de locuteurs et consentements, votes de revue, tâches de validation et alignements temporels sont créées dans les migrations `002` et `007`. L'API expose désormais la lecture et le remplacement transactionnel des segments pour l'auteur d'un audio vérifié ; les segments sont ordonnés, sans chevauchement, bornés à la durée du fichier et liés à sa langue. L'éditeur mobile permet d'écouter l'enregistrement, de marquer les bornes temporelles et d'associer le texte prononcé. Les imports/exports versionnés et la segmentation de documents restent à implémenter.
 
 ## Application
 
-Les migrations `001` à `009` sont appliquées sur le projet Supabase Hlang. Les tables publiques conservent RLS activé sans politique d'accès direct pour les rôles `anon` et `authenticated` : l'application mobile doit passer par l'API Go, qui utilise sa connexion serveur. Ne pas ajouter de politiques RLS larges ni exposer la clé `service_role` au client. Les règles de modération, de conservation et de suppression des médias restent à compléter.
+Les migrations `001` à `010` sont appliquées sur le projet Supabase Hlang. Les tables publiques conservent RLS activé sans politique d'accès direct pour les rôles `anon` et `authenticated` : l'application mobile doit passer par l'API Go, qui utilise sa connexion serveur. Ne pas ajouter de politiques RLS larges ni exposer la clé `service_role` au client. Les règles de modération, de conservation et de suppression des médias restent à compléter.
