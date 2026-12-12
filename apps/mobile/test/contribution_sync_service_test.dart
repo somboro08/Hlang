@@ -26,6 +26,18 @@ void main() {
       );
     });
 
+    test('accepts a server-confirmed upload without a new signed URL', () {
+      final ticket = AudioUploadTicket.fromJson({
+        'upload_id': '00000000-0000-4000-8000-000000000001',
+        'audio_contribution_id': '00000000-0000-4000-8000-000000000002',
+        'upload_url': '',
+        'content_type': 'audio/wav',
+        'already_uploaded': true,
+      });
+      expect(ticket.alreadyUploaded, isTrue);
+      expect(ticket.uploadUrl, isEmpty);
+    });
+
     test('parses a valid signed upload ticket', () {
       final ticket = AudioUploadTicket.fromJson({
         'upload_id': '00000000-0000-4000-8000-000000000001',
