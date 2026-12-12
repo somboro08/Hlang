@@ -50,4 +50,4 @@ La compilation mobile et les tests doivent rester verts avant toute livraison. L
 
 Créer dans Supabase un bucket **privé** `hlang-audio-private`, avec une limite de 20 Mio et le type `audio/wav` autorisé. Sur Render, configurer `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `HLANG_AUDIO_BUCKET` sur le service Go. La clé service-role reste strictement côté serveur.
 
-Appliquer `database/migrations/007_audio_upload_pipeline.sql` après les migrations précédentes avant d'activer les routes audio.
+Appliquer `backend/database/migrations/007_audio_upload_pipeline.sql` après les migrations précédentes avant d'activer les routes audio.
