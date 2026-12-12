@@ -227,30 +227,6 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
     }
   }
 
-  Future<void> _createRequest(String type) async {
-    setState(() => _busyType = type);
-    try {
-      await _api.createRequest(type);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(type == 'export'
-              ? 'Demande d’export enregistrée.'
-              : 'Demande de suppression enregistrée pour traitement.'),
-        ),
-      );
-      await _load();
-    } on Exception catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busyType = null);
-    }
-  }
-
   String _typeLabel(String type) => switch (type) {
         'export' => 'Export des données',
         'deletion' => 'Suppression du compte',
