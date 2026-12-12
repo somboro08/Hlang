@@ -78,10 +78,10 @@ class _LinguisticTextFieldState extends State<LinguisticTextField> {
     final oldValue = widget.controller.value;
     final selection = oldValue.selection;
     final start = selection.isValid
-        ? selection.start.clamp(0, oldValue.text.length)
+        ? selection.start.clamp(0, oldValue.text.length).toInt()
         : oldValue.text.length;
     final end = selection.isValid
-        ? selection.end.clamp(start, oldValue.text.length)
+        ? selection.end.clamp(start, oldValue.text.length).toInt()
         : oldValue.text.length;
     final updatedText = oldValue.text.replaceRange(start, end, grapheme);
     final caret = start + grapheme.length;
