@@ -87,6 +87,7 @@ class _HlangShellState extends State<HlangShell> {
               initialQuery: _searchQuery,
               draft: widget.exploreDraft,
               autosaveController: widget.autosaveController,
+              authSession: widget.authSession,
             )
           : const SizedBox.shrink(),
       ContributionScreen(
