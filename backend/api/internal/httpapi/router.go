@@ -75,6 +75,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("PUT /v1/editorial/units/{id}", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.updateEditorialUnit))))
 		mux.Handle("POST /v1/editorial/units/{id}/submit", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.submitEditorialUnit))))
 		mux.Handle("POST /v1/editorial/units/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
+		mux.Handle("GET /v1/editorial/units/{id}/reviews", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
