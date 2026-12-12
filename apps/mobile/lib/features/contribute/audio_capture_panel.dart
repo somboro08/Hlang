@@ -68,12 +68,36 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     try {
       final restored = await _service.restore(savedPath);
       if (!mounted) return;
-      setState(() => _result = restored);
       if (restored == null) {
         await _clearDraftAudio();
-      } else {
-        setState(() => _duration = Duration(milliseconds: restored.durationMs));
+        if (mounted) setState(() => _result = null);
+        return;
       }
+
+      final savedChecksum = widget.draft.values['audioChecksumSha256'];
+      final savedSize = widget.draft.values['audioSizeBytes'];
+      final savedDuration = widget.draft.values['audioDurationMs'];
+      final metadataMatches =
+          (savedChecksum is! String || savedChecksum.isEmpty ||
+              savedChecksum == restored.checksumSha256) &&
+          (savedSize is! int || savedSize == restored.sizeBytes) &&
+          (savedDuration is! int || savedDuration == restored.durationMs);
+      if (!metadataMatches) {
+        await _service.delete(restored);
+        await _clearDraftAudio();
+        if (!mounted) return;
+        setState(() {
+          _result = null;
+          _errorMessage =
+              'Le fichier audio ne correspond plus à son brouillon. Il a été écarté ; tu peux enregistrer à nouveau.';
+        });
+        return;
+      }
+
+      setState(() {
+        _result = restored;
+        _duration = Duration(milliseconds: restored.durationMs);
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() => _errorMessage =
