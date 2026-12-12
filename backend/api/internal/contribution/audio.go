@@ -175,12 +175,19 @@ func (r *Repository) CompleteAudioUpload(ctx context.Context, contributorID, upl
 	return AudioUploadCompletion{AudioContributionID: contributionID, ReviewTaskID: taskID, Status: status}, nil
 }
 
-func (r *Repository) AudioObjectKey(ctx context.Context, contributorID, uploadID string) (string, error) {
-	var key string
+type AudioObjectMetadata struct {
+	ObjectKey string
+	FileSizeBytes int64
+	ChecksumSHA256 string
+}
+
+func (r *Repository) AudioObjectMetadata(ctx context.Context, contributorID, uploadID string) (AudioObjectMetadata, error) {
+	var result AudioObjectMetadata
 	err := r.db.QueryRow(ctx, `
-		SELECT object_key FROM audio_contributions
+		SELECT object_key, file_size_bytes, checksum_sha256
+		FROM audio_contributions
 		WHERE upload_id = $1::uuid AND contributor_id = $2::uuid
-	`, uploadID, contributorID).Scan(&key)
-	if errors.Is(err, pgx.ErrNoRows) { return "", ErrAudioUploadNotFound }
-	return key, err
+	`, uploadID, contributorID).Scan(&result.ObjectKey, &result.FileSizeBytes, &result.ChecksumSHA256)
+	if errors.Is(err, pgx.ErrNoRows) { return AudioObjectMetadata{}, ErrAudioUploadNotFound }
+	return result, err
 }
