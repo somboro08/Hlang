@@ -38,11 +38,15 @@ La dépendance pointe sur le commit `8723dad` de `somboro08/continuum-flutter`, 
 ## À venir
 
 - Synchronisation serveur des consentements via les routes Go déjà préparées.
-- Envoi audio sécurisé vers Supabase Storage à travers l'API Go, sans exposer de clé privilégiée au mobile.
-- File d'attente hors ligne, reprise d'envoi et synchronisation idempotente.
-- Sélection dynamique des langues, dialectes et orthographes.
-- Parcours de validation communautaire et alignement texte-audio.
+- Sélection dynamique des langues, dialectes et orthographes dans les parcours de contribution.
+- Alignement texte-audio avec édition temporelle et validation communautaire dédiée.
 - Import documentaire et export de corpus versionnés.
+
+## Audio et vérification communautaire
+
+L'envoi audio utilise un UUID stable, une URL signée à usage unique et des checkpoints Continuum. Après une interruption, le même identifiant permet de reprendre ou de reconnaître un objet déjà transféré. Le serveur contrôle le fichier et crée la tâche de vérification après confirmation. L'onglet **Vérifier** affiche les tâches ouvertes, récupère une URL de lecture privée de courte durée et transmet les votes à l'API Go. La règle anti-auto-vérification est appliquée côté serveur et en base.
+
+Le bucket Storage configuré par défaut côté API est `hlang-audio`. Il doit rester privé, autoriser `audio/wav` et accepter les fichiers jusqu'à la limite définie dans Supabase (20 Mio recommandés).
 
 La compilation mobile et les tests doivent rester verts avant toute livraison. Les données de démonstration ne sont pas des données linguistiques validées.
 
