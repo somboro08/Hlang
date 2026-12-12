@@ -121,5 +121,62 @@ class AuthProfileApi {
     }
   }
 
+  Future<AuthenticatedUserProfile> updateProfile({
+    required String displayName,
+    required String bio,
+    required String preferredLocale,
+  }) async {
+    final credentials = await _tokenStore.read();
+    if (credentials == null) throw const AuthProfileApiException('Connexion requise.');
+    late final String accessToken;
+    try {
+      if (_authApi != null) {
+        accessToken = await _authApi.requireAccessToken();
+      } else {
+        if (credentials.isAccessTokenExpired()) {
+          throw const AuthProfileApiException('Session expirée. Reconnectez-vous.');
+        }
+        accessToken = credentials.accessToken;
+      }
+    } on SupabaseAuthException catch (error) {
+      throw AuthProfileApiException(error.message, statusCode: error.statusCode);
+    }
+    late final http.Response response;
+    try {
+      response = await _client.patch(
+        _baseUri.resolve('/v1/me'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $accessToken',
+        },
+        body: jsonEncode({
+          'display_name': displayName.trim(),
+          'bio': bio.trim(),
+          'preferred_locale': preferredLocale.trim(),
+        }),
+      ).timeout(const Duration(seconds: 10));
+    } on Exception {
+      throw const AuthProfileApiException('Impossible de joindre le serveur Hlang.');
+    }
+    if (response.statusCode == 401) {
+      await _tokenStore.clear();
+      throw const AuthProfileApiException('Session invalide. Reconnectez-vous.', statusCode: 401);
+    }
+    if (response.statusCode == 403) {
+      throw const AuthProfileApiException('Ce compte ne peut pas modifier son profil.', statusCode: 403);
+    }
+    if (response.statusCode != 200) {
+      throw AuthProfileApiException('Impossible d’enregistrer le profil (HTTP ${response.statusCode}).', statusCode: response.statusCode);
+    }
+    try {
+      return AuthenticatedUserProfile.fromJson(
+        Map<String, dynamic>.from(jsonDecode(utf8.decode(response.bodyBytes)) as Map),
+      );
+    } on Object {
+      throw const AuthProfileApiException('Réponse du profil invalide.');
+    }
+  }
+
   void close() => _client.close();
 }
