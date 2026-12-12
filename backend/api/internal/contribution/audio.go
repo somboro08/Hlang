@@ -73,13 +73,28 @@ func (r *Repository) CreateAudioUpload(ctx context.Context, contributorID string
 	defer tx.Rollback(ctx)
 
 	var existing AudioUpload
+	var existingSize int64
+	var existingDuration int
+	var existingChecksum, existingLanguage, existingSource, existingTarget, existingContext string
 	err = tx.QueryRow(ctx, `
-		SELECT id::text, upload_id::text, object_key, status, created_at
+		SELECT id::text, upload_id::text, object_key, status, created_at,
+			file_size_bytes, duration_ms, checksum_sha256, language_code,
+			COALESCE(source_text, ''), COALESCE(target_text, ''), COALESCE(context_note, '')
 		FROM audio_contributions
 		WHERE upload_id = $1::uuid AND contributor_id = $2::uuid
 		FOR UPDATE
-	`, input.UploadID, contributorID).Scan(&existing.ID, &existing.UploadID, &existing.ObjectKey, &existing.Status, &existing.CreatedAt)
+	`, input.UploadID, contributorID).Scan(
+		&existing.ID, &existing.UploadID, &existing.ObjectKey, &existing.Status, &existing.CreatedAt,
+		&existingSize, &existingDuration, &existingChecksum, &existingLanguage,
+		&existingSource, &existingTarget, &existingContext,
+	)
 	if err == nil {
+		if existingSize != input.FileSizeBytes || existingDuration != input.DurationMS ||
+			existingChecksum != input.ChecksumSHA256 || existingLanguage != input.LanguageCode ||
+			existingSource != input.SourceText || existingTarget != input.TargetText ||
+			existingContext != input.ContextNote {
+			return AudioUpload{}, ErrAudioUploadConflict
+		}
 		if err := tx.Commit(ctx); err != nil { return AudioUpload{}, err }
 		return existing, nil
 	}
