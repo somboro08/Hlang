@@ -15,6 +15,7 @@ import (
 
 	"hlang/backend/api/internal/auth"
 	"hlang/backend/api/internal/config"
+	"hlang/backend/api/internal/emailer"
 	"hlang/backend/api/internal/httpapi"
 	"hlang/backend/api/internal/storage"
 )
@@ -57,6 +58,11 @@ func main() {
 		if err != nil { logger.Error("OIDC provider initialization failed", "error", err); os.Exit(1) }
 		if pool == nil { logger.Error("OIDC requires DATABASE_URL"); os.Exit(1) }
 	}
+	var passwordRecovery emailer.PasswordRecovery
+	if cfg.ResendAPIKey != "" {
+		passwordRecovery, err = emailer.NewResendPasswordRecovery(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.ResendAPIKey, cfg.EmailFrom, nil)
+		if err != nil { logger.Error("password recovery email initialization failed", "error", err); os.Exit(1) }
+	}
 	var audioStorage httpapi.AudioStorage
 	var imageStorage httpapi.ImageStorage
 	if cfg.SupabaseURL != "" {
@@ -65,7 +71,7 @@ func main() {
 		imageStorage, err = storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.ImageBucket)
 		if err != nil { logger.Error("Supabase image Storage initialization failed", "error", err); os.Exit(1) }
 	}
-	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStorage:audioStorage, ImageStorage:imageStorage})
+	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStorage:audioStorage, ImageStorage:imageStorage, PasswordRecovery:passwordRecovery})
 	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:15*time.Second, WriteTimeout:30*time.Second, IdleTimeout:60*time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
