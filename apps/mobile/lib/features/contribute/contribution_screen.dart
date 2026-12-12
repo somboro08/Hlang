@@ -20,7 +20,7 @@ class ContributionScreen extends StatefulWidget {
   State<ContributionScreen> createState() => _ContributionScreenState();
 }
 
-class _ContributionScreenState extends State<ContributionScreen> {
+class _ContributionScreenState extends State<ContributionScreen> with WidgetsBindingObserver {
   late final TextEditingController _source;
   late final TextEditingController _target;
   late final TextEditingController _context;
@@ -40,6 +40,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _syncService = ContributionSyncService();
     _learningRepository = LearningRepository(api: LearningApi());
     final values = widget.draft.values;
@@ -52,11 +53,27 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _consentResearch = values['audioConsentResearch'] as bool? ?? false;
     _consentModelTraining = values['audioConsentModelTraining'] as bool? ?? false;
     _consentPublicDistribution = values['audioConsentPublicDistribution'] as bool? ?? false;
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_flushConsentQueue()));
+    _submitted = values['lexicalSubmitted'] == true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_flushConsentQueue());
+      if (widget.draft.values['lexicalSubmissionPending'] == true) {
+        unawaited(_flushPendingLexicalSubmission());
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    unawaited(_flushConsentQueue());
+    if (widget.draft.values['lexicalSubmissionPending'] == true) {
+      unawaited(_flushPendingLexicalSubmission());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _source.dispose();
     _target.dispose();
     _context.dispose();
@@ -319,20 +336,46 @@ class _ContributionScreenState extends State<ContributionScreen> {
       );
       return;
     }
-    setState(() => _submitting = true);
     try {
-      var requestId = widget.draft.values['lexicalSubmissionRequestId'] as String?;
-      if (requestId == null || requestId.isEmpty) {
-        requestId = ContributionSyncService.newUploadId();
-        await widget.draft.updateField('lexicalSubmissionRequestId', requestId);
-      }
+      final values = widget.draft.values;
+      final savedRequestId = values['lexicalSubmissionRequestId'] as String?;
+      final requestId = savedRequestId == null || savedRequestId.isEmpty
+          ? ContributionSyncService.newUploadId()
+          : savedRequestId;
       await widget.draft.updateFields({
+        'lexicalSubmissionRequestId': requestId,
+        'lexicalSubmissionPending': true,
+        'lexicalSubmitted': false,
         'sourceText': sourceText,
         'targetText': targetText,
         'context': _context.text,
         'exampleSource': _exampleSource.text,
         'exampleTarget': _exampleTarget.text,
       });
+      await _flushPendingLexicalSubmission(showFeedback: true);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Impossible de préparer l’envoi. Le brouillon reste enregistré sur cet appareil.')),
+      );
+    }
+  }
+
+  Future<void> _flushPendingLexicalSubmission({bool showFeedback = false}) async {
+    if (!mounted || _submitting || _submitted ||
+        widget.draft.values['lexicalSubmissionPending'] != true) {
+      return;
+    }
+    final values = widget.draft.values;
+    final requestId = values['lexicalSubmissionRequestId'] as String?;
+    final sourceText = (values['sourceText'] as String? ?? '').trim();
+    final targetText = (values['targetText'] as String? ?? '').trim();
+    if (requestId == null || requestId.isEmpty || sourceText.isEmpty || targetText.isEmpty) {
+      await widget.draft.updateField('lexicalSubmissionPending', false);
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
       const workspace = LanguageWorkspace.initial;
       final result = await _syncService.submitLexicalContribution(
         requestId: requestId,
@@ -340,31 +383,44 @@ class _ContributionScreenState extends State<ContributionScreen> {
         targetLanguageCode: workspace.target.code,
         sourceText: sourceText,
         targetText: targetText,
-        contextNote: _context.text,
-        exampleSource: _exampleSource.text,
-        exampleTarget: _exampleTarget.text,
+        contextNote: (values['context'] as String? ?? '').trim(),
+        exampleSource: (values['exampleSource'] as String? ?? '').trim(),
+        exampleTarget: (values['exampleTarget'] as String? ?? '').trim(),
       );
+      await widget.draft.updateFields({
+        'lexicalSubmissionPending': false,
+        'lexicalSubmitted': true,
+      });
       if (!mounted) return;
       setState(() => _submitted = true);
-      final reused = result['reused'] == true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(reused
-            ? 'Cette contribution avait déjà été reçue. Aucun doublon créé.'
-            : 'Contribution envoyée. Elle attend maintenant la vérification de la communauté.')),
-      );
+      if (showFeedback) {
+        final reused = result['reused'] == true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(reused
+              ? 'Cette contribution avait déjà été reçue. Aucun doublon créé.'
+              : 'Contribution envoyée. Elle attend maintenant la vérification de la communauté.')),
+        );
+      }
     } on ContributionSyncException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La contribution n’a pas pu être envoyée. Ton brouillon est conservé.')),
-      );
+      final status = error.statusCode;
+      final retryable = status == null || status == 408 || status == 429 || status >= 500;
+      if (!retryable) {
+        await widget.draft.updateField('lexicalSubmissionPending', false);
+      }
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on Exception {
+      // Keep the idempotent request in Continuum for the next app resume.
+      if (showFeedback && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Connexion impossible. Ta contribution sera réessayée automatiquement.')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
-
   Future<void> _saveNow() async {
     setState(() => _saving = true);
     try {
