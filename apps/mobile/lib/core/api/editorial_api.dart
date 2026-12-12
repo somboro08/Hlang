@@ -101,6 +101,32 @@ class EditorialApi {
     return EditorialUnit.fromJson(decoded);
   }
 
+  Future<EditorialUnit> updateDraft({
+    required String id,
+    required String languageCode,
+    String? orthographyId,
+    required String slug,
+    required String type,
+    required String title,
+    required String summary,
+    required String level,
+    required int estimatedMinutes,
+    required List<LearningSection> sections,
+  }) async {
+    final decoded = await _request('PUT', '/v1/editorial/units/$id', body: {
+      'language_code': languageCode,
+      if (orthographyId != null && orthographyId.isNotEmpty) 'orthography_id': orthographyId,
+      'slug': slug,
+      'type': type,
+      'title': title,
+      'summary': summary,
+      'level': level,
+      'estimated_minutes': estimatedMinutes,
+      'sections': sections.map((section) => section.toJson()).toList(),
+    });
+    return EditorialUnit.fromJson(decoded);
+  }
+
   Future<void> submit(String id) async {
     await _request('POST', '/v1/editorial/units/$id/submit', body: const {});
   }
