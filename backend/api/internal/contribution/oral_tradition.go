@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -248,7 +249,7 @@ func (r *Repository) ListPublicOralTraditionRecords(ctx context.Context, languag
 		SELECT `+oralTraditionColumns+`
 		FROM oral_tradition_records otr
 		JOIN speaker_profiles sp ON sp.id = otr.speaker_id
-		WHERE otr.publication_status = 'published' AND otr.visibility IN ('community', 'public')
+		WHERE otr.publication_status = 'published' AND otr.visibility = 'public'
 	`
 	args := []any{}
 	if languageCode = strings.TrimSpace(languageCode); languageCode != "" {
