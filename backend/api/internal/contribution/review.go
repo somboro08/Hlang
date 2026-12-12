@@ -124,6 +124,8 @@ func (r *Repository) SubmitReviewVote(ctx context.Context, reviewerID, taskID, d
 		completedStatus = "accepted"
 	case outcome.RejectVotes >= required:
 		completedStatus = "rejected"
+	case outcome.NeedsRevisionVotes >= required:
+		completedStatus = "needs_revision"
 	}
 	if completedStatus != "" {
 		outcome.TaskStatus = completedStatus
@@ -131,11 +133,13 @@ func (r *Repository) SubmitReviewVote(ctx context.Context, reviewerID, taskID, d
 		if err != nil { return ReviewOutcome{}, err }
 		if audioID != nil {
 			audioStatus := "community_verified"
-			if completedStatus == "rejected" { audioStatus = "rejected" }
+			switch completedStatus {
+			case "rejected": audioStatus = "rejected"
+			case "needs_revision": audioStatus = "needs_rerecording"
+			}
 			_, err = tx.Exec(ctx, `UPDATE audio_contributions SET status = $2 WHERE id = $1::uuid`, *audioID, audioStatus)
 		} else if translationID != nil {
-			translationStatus := "accepted"
-			if completedStatus == "rejected" { translationStatus = "rejected" }
+			translationStatus := completedStatus
 			_, err = tx.Exec(ctx, `UPDATE translations SET status = $2, reviewed_at = now() WHERE id = $1::uuid`, *translationID, translationStatus)
 			if err == nil && completedStatus == "accepted" {
 				// New lexical entries remain unlisted until the translation reaches
