@@ -12,6 +12,9 @@ import (
 var (
 	ErrInvalidAudioTarget = errors.New("invalid audio target")
 	ErrAudioTargetUnavailable = errors.New("audio target unavailable")
+	ErrAudioConsentRequired = errors.New("community playback consent required")
+	ErrAudioNotFound = errors.New("audio contribution not found")
+	ErrAudioPlaybackForbidden = errors.New("audio playback forbidden")
 )
 
 type AudioMetadata struct {
@@ -61,6 +64,23 @@ func (r *Repository) SubmitAudio(ctx context.Context, contributorID, itemID, tra
 		err = tx.QueryRow(ctx, `INSERT INTO speaker_profiles (user_id) VALUES ($1::uuid) RETURNING id::text`, contributorID).Scan(&speakerID)
 	}
 	if err != nil { return AudioSubmission{}, err }
+	var playbackGranted bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM speaker_consents current_consent
+			WHERE current_consent.speaker_id = $1::uuid
+				AND current_consent.purpose = 'community_playback'
+				AND current_consent.status = 'granted'
+				AND NOT EXISTS (
+					SELECT 1 FROM speaker_consents newer
+					WHERE newer.speaker_id = current_consent.speaker_id
+						AND newer.purpose = current_consent.purpose
+						AND (newer.created_at, newer.id) > (current_consent.created_at, current_consent.id)
+				)
+		)
+	`, speakerID).Scan(&playbackGranted)
+	if err != nil { return AudioSubmission{}, err }
+	if !playbackGranted { return AudioSubmission{}, ErrAudioConsentRequired }
 
 	var result AudioSubmission
 	err = tx.QueryRow(ctx, `
@@ -106,3 +126,44 @@ func ValidateAudioTarget(itemID, translationID string) error {
 	return nil
 }
 
+
+func (r *Repository) AudioObjectForPlayback(ctx context.Context, requesterID, audioID string) (string, error) {
+	var objectKey, contributorID string
+	var reviewerAllowed bool
+	err := r.db.QueryRow(ctx, `
+		SELECT ac.object_key, ac.contributor_id::text,
+			EXISTS (
+				SELECT 1 FROM review_tasks rt
+				WHERE rt.audio_contribution_id = ac.id
+					AND rt.status IN ('open','in_progress')
+					AND rt.contributor_id <> $2::uuid
+					AND (rt.due_at IS NULL OR rt.due_at > now())
+			)
+		FROM audio_contributions ac
+		WHERE ac.id = $1::uuid
+	`, audioID, requesterID).Scan(&objectKey, &contributorID, &reviewerAllowed)
+	if err == pgx.ErrNoRows { return "", ErrAudioNotFound }
+	if err != nil { return "", err }
+	if contributorID == requesterID { return objectKey, nil }
+	if !reviewerAllowed { return "", ErrAudioPlaybackForbidden }
+
+	var playbackGranted bool
+	err = r.db.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM audio_contributions ac
+			JOIN speaker_consents current_consent ON current_consent.speaker_id = ac.speaker_id
+			WHERE ac.id = $1::uuid
+				AND current_consent.purpose = 'community_playback'
+				AND current_consent.status = 'granted'
+				AND NOT EXISTS (
+					SELECT 1 FROM speaker_consents newer
+					WHERE newer.speaker_id = current_consent.speaker_id
+						AND newer.purpose = current_consent.purpose
+						AND (newer.created_at, newer.id) > (current_consent.created_at, current_consent.id)
+				)
+		)
+	`, audioID).Scan(&playbackGranted)
+	if err != nil { return "", err }
+	if !playbackGranted { return "", ErrAudioPlaybackForbidden }
+	return objectKey, nil
+}
