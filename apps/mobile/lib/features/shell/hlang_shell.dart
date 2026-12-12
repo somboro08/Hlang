@@ -10,6 +10,7 @@ import '../contribute/contribution_screen.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
 import '../learn/learn_screen.dart';
+import '../review/review_screen.dart';
 
 class HlangShell extends StatefulWidget {
   const HlangShell({
@@ -92,6 +93,7 @@ class _HlangShellState extends State<HlangShell> {
         draft: widget.contributionDraft,
         autosaveController: widget.autosaveController,
       ),
+      const ReviewScreen(),
       const LearnScreen(),
       AccountScreen(authSession: widget.authSession),
     ];
@@ -105,6 +107,7 @@ class _HlangShellState extends State<HlangShell> {
           NavigationDestination(icon: Icon(Iconsax.home_2), label: 'Accueil'),
           NavigationDestination(icon: Icon(Iconsax.search_normal_1), label: 'Explorer'),
           NavigationDestination(icon: Icon(Iconsax.add_circle), label: 'Contribuer'),
+          NavigationDestination(icon: Icon(Iconsax.shield_tick), label: 'Vérifier'),
           NavigationDestination(icon: Icon(Iconsax.book_1), label: 'Apprendre'),
           NavigationDestination(icon: Icon(Icons.person_outline), label: 'Compte'),
         ],
