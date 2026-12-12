@@ -348,3 +348,48 @@ func (r *Repository) DecideOralTraditionRecord(ctx context.Context, reviewerID, 
 	}
 	return tx.Commit(ctx)
 }
+
+
+func (r *Repository) SetOralTraditionVisibility(ctx context.Context, contributorID, recordID, visibility string) error {
+	if visibility != "community" && visibility != "public" {
+		return ErrInvalidOralTradition
+	}
+	if visibility == "public" {
+		var consentGranted bool
+		err := r.db.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				FROM oral_tradition_records otr
+				JOIN speaker_consents sc ON sc.speaker_id = otr.speaker_id
+				WHERE otr.id = $1::uuid AND otr.contributor_id = $2::uuid
+					AND sc.purpose = 'public_distribution' AND sc.status = 'granted'
+					AND sc.id = (
+						SELECT latest.id FROM speaker_consents latest
+						WHERE latest.speaker_id = otr.speaker_id
+							AND latest.purpose = 'public_distribution'
+						ORDER BY latest.created_at DESC, latest.id DESC
+						LIMIT 1
+					)
+			)
+		`, recordID, contributorID).Scan(&consentGranted)
+		if err != nil {
+			return err
+		}
+		if !consentGranted {
+			return ErrOralTraditionNotAllowed
+		}
+	}
+	tag, err := r.db.Exec(ctx, `
+		UPDATE oral_tradition_records
+		SET visibility = $3
+		WHERE id = $1::uuid AND contributor_id = $2::uuid
+			AND publication_status = 'published'
+	`, recordID, contributorID, visibility)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrOralTraditionNotAllowed
+	}
+	return nil
+}
