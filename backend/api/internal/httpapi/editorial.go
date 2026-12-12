@@ -27,7 +27,7 @@ type editorialUnitRequest struct {
 	SortOrder int `json:"sort_order"`
 }
 
-type editorialDecisionRequest struct { Decision string `json:"decision"` }
+type editorialDecisionRequest struct { Decision string `json:"decision"`; Note string `json:"note"` }
 
 func (r *Router) editorialProfile(req *http.Request) (profile.Profile, error) {
 	identity, ok := auth.IdentityFromContext(req.Context())
@@ -134,13 +134,16 @@ func (r *Router) decideEditorialUnit(w http.ResponseWriter, req *http.Request) {
 	var body editorialDecisionRequest
 	if !decodeEditorialBody(w,req,4096,&body) { return }
 	if body.Decision!="approve" && body.Decision!="reject" { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"decision_must_be_approve_or_reject"}); return }
+	body.Note = strings.TrimSpace(body.Note)
+	if len(body.Note) > 4000 || (body.Decision=="reject" && body.Note=="") { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"review_note_required_for_rejection"}); return }
 	identity,ok:=auth.IdentityFromContext(req.Context())
 	if !ok { writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"authentication_required"}); return }
 	ctx,cancel:=context.WithTimeout(req.Context(),6*time.Second); defer cancel()
 	p,err:=r.profiles.ResolveOrCreate(ctx,identity)
 	if err!=nil { writeJSON(w,http.StatusForbidden,map[string]string{"error":"account_unavailable"}); return }
-	err=r.learning.DecideReview(ctx,p.ID,id,body.Decision=="approve")
-	if errors.Is(err,learning.ErrEditorialConflict) { writeJSON(w,http.StatusConflict,map[string]string{"error":"unit_not_pending_review"}); return }
+	err=r.learning.DecideReview(ctx,p.ID,id,body.Decision=="approve",body.Note)
+	if errors.Is(err,learning.ErrInvalidReviewDecision) { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"invalid_review_decision"}); return }
+	if errors.Is(err,learning.ErrEditorialConflict) { writeJSON(w,http.StatusConflict,map[string]string{"error":"unit_not_pending_review_or_self_review"}); return }
 	if err!=nil { r.logger.Error("decide learning review failed","error",err); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"could_not_record_review"}); return }
 	status:="draft"
 	if body.Decision=="approve" { status="published" }
@@ -151,4 +154,21 @@ func hasEditorialRole(identity *auth.Identity, roles ...string) bool {
 	if identity==nil { return false }
 	for _, have:=range identity.Roles { for _, want:=range roles { if have==want { return true } } }
 	return false
+}
+
+func (r *Router) listEditorialReviewHistory(w http.ResponseWriter, req *http.Request) {
+	id := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(id) { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_unit_id_required"}); return }
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"}); return }
+	ctx, cancel := context.WithTimeout(req.Context(), 6*time.Second)
+	defer cancel()
+	p, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
+	if err != nil { r.logger.Error("resolve review history profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_review_history"}); return }
+	reviewer := hasEditorialRole(identity, "language_reviewer", "language_admin")
+	events, err := r.learning.ListReviewHistory(ctx, id, p.ID, reviewer)
+	if errors.Is(err, learning.ErrNotFound) { writeJSON(w, http.StatusNotFound, map[string]string{"error":"review_history_not_found"}); return }
+	if err != nil { r.logger.Error("list editorial review history failed", "error", err, "unit_id", id); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_review_history"}); return }
+	writeJSON(w, http.StatusOK, map[string]any{"reviews":events})
 }
