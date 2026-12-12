@@ -18,6 +18,8 @@ type Config struct {
 	SupabaseServiceRoleKey string
 	AudioBucket string
 	ImageBucket string
+	ResendAPIKey string
+	EmailFrom string
 }
 
 func Load() (Config, error) {
@@ -31,6 +33,8 @@ func Load() (Config, error) {
 		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
 		AudioBucket: strings.TrimSpace(os.Getenv("HLANG_AUDIO_BUCKET")),
 		ImageBucket: strings.TrimSpace(os.Getenv("HLANG_IMAGE_BUCKET")),
+		ResendAPIKey: strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
+		EmailFrom: strings.TrimSpace(os.Getenv("HLANG_EMAIL_FROM")),
 	}
 	if cfg.Port == "" { cfg.Port = "8080" }
 	if cfg.Environment == "" { cfg.Environment = "development" }
@@ -55,6 +59,12 @@ func Load() (Config, error) {
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return Config{}, fmt.Errorf("SUPABASE_URL must be a valid HTTPS project URL")
 		}
+	}
+	if (cfg.ResendAPIKey == "") != (cfg.EmailFrom == "") {
+		return Config{}, fmt.Errorf("RESEND_API_KEY and HLANG_EMAIL_FROM must be configured together")
+	}
+	if cfg.ResendAPIKey != "" && (cfg.SupabaseURL == "" || cfg.SupabaseServiceRoleKey == "") {
+		return Config{}, fmt.Errorf("Resend password recovery requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
 	}
 	return cfg, nil
 }

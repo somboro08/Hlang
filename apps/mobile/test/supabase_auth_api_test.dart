@@ -208,5 +208,75 @@ void main() {
         throwsA(isA<SupabaseAuthException>()),
       );
     });
+
+    test('requests password recovery through the Go API without exposing account existence', () async {
+      final api = SupabaseAuthApi(
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          expect(request.url.path, '/v1/auth/password-reset');
+          expect(request.method, 'POST');
+          expect(jsonDecode(request.body), {'email': 'person@example.com'});
+          return http.Response(jsonEncode({
+            'message': 'If an account exists for this address, a recovery code will be sent.',
+          }), 202);
+        }),
+        projectUrl: 'https://example.supabase.co',
+        publishableKey: 'publishable-test-key',
+      );
+
+      await api.requestPasswordReset(email: ' person@example.com ');
+    });
+
+    test('verifies recovery OTP then updates password and stores the new session', () async {
+      var calls = 0;
+      final api = SupabaseAuthApi(
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          calls++;
+          if (calls == 1) {
+            expect(request.url.path, '/auth/v1/verify');
+            expect(jsonDecode(request.body), {
+              'type': 'recovery',
+              'email': 'person@example.com',
+              'token': '123456',
+            });
+            return http.Response(jsonEncode(session()), 200);
+          }
+          expect(request.url.path, '/auth/v1/user');
+          expect(request.method, 'PUT');
+          expect(request.headers['authorization'], 'Bearer access-token');
+          expect(jsonDecode(request.body), {'password': 'new-strong-password'});
+          return http.Response(jsonEncode({'id': 'user-id'}), 200);
+        }),
+        projectUrl: 'https://example.supabase.co',
+        publishableKey: 'publishable-test-key',
+      );
+
+      await api.resetPasswordWithOtp(
+        email: 'person@example.com',
+        token: '123456',
+        newPassword: 'new-strong-password',
+      );
+
+      expect(calls, 2);
+      expect((await tokenStore.read())?.accessToken, 'access-token');
+    });
+
+    test('rejects malformed recovery OTP before network access', () async {
+      final api = SupabaseAuthApi(
+        tokenStore: tokenStore,
+        client: MockClient((_) async => fail('No request expected')),
+        projectUrl: 'https://example.supabase.co',
+        publishableKey: 'publishable-test-key',
+      );
+      await expectLater(
+        api.resetPasswordWithOtp(
+          email: 'person@example.com',
+          token: 'not-a-code',
+          newPassword: 'new-strong-password',
+        ),
+        throwsA(isA<SupabaseAuthException>()),
+      );
+    });
   });
 }
