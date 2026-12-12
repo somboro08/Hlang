@@ -34,6 +34,7 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
   SpeakerProfileRef? _speaker;
   List<OralTraditionRecord> _mine = [];
   List<OralTraditionRecord> _public = [];
+  List<MediaAssetRecord> _mediaAssets = [];
   String _recordType = 'proverb';
   String _attribution = 'anonymous';
   bool _loading = true;
@@ -74,12 +75,14 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
         _api.speakerProfile(),
         _api.listMine(),
         _api.listPublic(languageCode: _language.text.trim().isEmpty ? 'bba' : _language.text.trim()),
+        _mediaApi.listMine(),
       ]);
       if (!mounted) return;
       setState(() {
         _speaker = results[0] as SpeakerProfileRef;
         _mine = results[1] as List<OralTraditionRecord>;
         _public = results[2] as List<OralTraditionRecord>;
+        _mediaAssets = results[3] as List<MediaAssetRecord>;
         _loading = false;
       });
     } on Exception catch (error) {
@@ -229,6 +232,42 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
     return null;
   }
 
+  String _mediaStatusLabel(String status) => switch (status) {
+        'pending_upload' => 'Transfert en attente',
+        'pending_review' => 'En modération',
+        'approved' => 'Validée',
+        'rejected' => 'Refusée',
+        'removed' => 'Supprimée',
+        _ => status,
+      };
+
+  Future<void> _removeMedia(MediaAssetRecord asset) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Supprimer cette image ?'),
+        content: const Text('L’image sera retirée du stockage et ne sera plus accessible dans HLang.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _mediaApi.deleteAsset(asset.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Image supprimée.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
   String _typeLabel(String type) => type == 'song' ? 'Chant' : 'Proverbe';
 
   String _statusLabel(String status) => switch (status) {
@@ -285,6 +324,43 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
               ],
             ),
             if (own) ...[
+              for (final asset in _mediaAssets.where((item) => item.oralTraditionId == record.id)) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.image_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_mediaStatusLabel(asset.status))),
+                    IconButton(
+                      tooltip: 'Supprimer cette image',
+                      onPressed: () => _removeMedia(asset),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
+                ),
+                if (asset.status == 'approved')
+                  FutureBuilder<Uri>(
+                    future: _mediaApi.imageUrl(asset.id),
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: LinearProgressIndicator(),
+                        );
+                      }
+                      return ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          snapshot.data.toString(),
+                          height: 160,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Text('Aperçu indisponible.'),
+                        ),
+                      );
+                    },
+                  ),
+              ],
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,
