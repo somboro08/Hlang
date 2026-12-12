@@ -3,7 +3,11 @@ package corpus
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,6 +62,131 @@ type ItemDetail struct {
 	Senses       []Sense      `json:"senses"`
 	Translations []Translation `json:"translations"`
 	Examples     []Example    `json:"examples"`
+}
+
+
+type Category struct {
+	ID string `json:"id"`
+	LanguageCode *string `json:"language_code,omitempty"`
+	ParentID *string `json:"parent_id,omitempty"`
+	Slug string `json:"slug"`
+	Label string `json:"label"`
+	Description *string `json:"description,omitempty"`
+	SortOrder int `json:"sort_order"`
+}
+
+type ItemPage struct {
+	Items []Item `json:"items"`
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore bool `json:"has_more"`
+}
+
+type itemCursor struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID string `json:"id"`
+}
+
+func encodeCursor(cursor itemCursor) (string, error) {
+	payload, err := json.Marshal(cursor)
+	if err != nil { return "", err }
+	return base64.RawURLEncoding.EncodeToString(payload), nil
+}
+
+func decodeCursor(value string) (itemCursor, error) {
+	var cursor itemCursor
+	if value == "" { return cursor, nil }
+	payload, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil { return cursor, errors.New("invalid corpus cursor") }
+	if err := json.Unmarshal(payload, &cursor); err != nil || cursor.CreatedAt.IsZero() || len(cursor.ID) != 36 {
+		return itemCursor{}, errors.New("invalid corpus cursor")
+	}
+	return cursor, nil
+}
+
+func (r *Repository) ListCategories(ctx context.Context, languageCode string) ([]Category, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id::text, language_code, parent_id::text, slug, label, description, sort_order
+		FROM linguistic_categories
+		WHERE is_active = true AND (language_code IS NULL OR language_code = $1)
+		ORDER BY sort_order ASC, label ASC, id ASC
+	`, languageCode)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	result := make([]Category, 0)
+	for rows.Next() {
+		var item Category
+		var language, parent, description sql.NullString
+		if err := rows.Scan(&item.ID, &language, &parent, &item.Slug, &item.Label, &description, &item.SortOrder); err != nil {
+			return nil, err
+		}
+		item.LanguageCode = nullableString(language)
+		item.ParentID = nullableString(parent)
+		item.Description = nullableString(description)
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (r *Repository) ListItemsPage(ctx context.Context, languageCode, query, categoryID, itemType, rawCursor string, limit int) (ItemPage, error) {
+	cursor, err := decodeCursor(rawCursor)
+	if err != nil { return ItemPage{}, err }
+	if limit < 1 || limit > 100 { return ItemPage{}, errors.New("invalid corpus page size") }
+	query = strings.TrimSpace(query)
+	rows, err := r.db.Query(ctx, `
+		SELECT i.id::text, i.language_code, i.item_type, i.text, i.description,
+			i.category_id::text, c.label, i.created_at
+		FROM linguistic_items AS i
+		LEFT JOIN linguistic_categories AS c ON c.id = i.category_id
+		WHERE i.visibility = 'public'
+			AND i.language_code = $1
+			AND ($2 = '' OR i.text ILIKE '%' || $2 || '%'
+				OR COALESCE(i.description, '') ILIKE '%' || $2 || '%'
+				OR COALESCE(c.label, '') ILIKE '%' || $2 || '%')
+			AND ($3 = '' OR i.category_id = $3::uuid)
+			AND ($4 = '' OR i.item_type = $4)
+			AND ($5::timestamptz IS NULL OR (i.created_at, i.id) < ($5::timestamptz, $6::uuid))
+		ORDER BY i.created_at DESC, i.id DESC
+		LIMIT $7
+	`, languageCode, query, categoryID, itemType, nullableCursorTime(cursor), nullableCursorID(cursor), limit+1)
+	if err != nil { return ItemPage{}, err }
+	defer rows.Close()
+	items := make([]Item, 0, limit+1)
+	var lastCreated time.Time
+	for rows.Next() {
+		var item Item
+		var description, categoryIDValue, categoryLabel sql.NullString
+		var createdAt time.Time
+		if err := rows.Scan(&item.ID, &item.LanguageCode, &item.Type, &item.Text, &description, &categoryIDValue, &categoryLabel, &createdAt); err != nil {
+			return ItemPage{}, err
+		}
+		item.Description = nullableString(description)
+		item.CategoryID = nullableString(categoryIDValue)
+		item.CategoryLabel = nullableString(categoryLabel)
+		items = append(items, item)
+		lastCreated = createdAt
+	}
+	if err := rows.Err(); err != nil { return ItemPage{}, err }
+	page := ItemPage{Items: items, HasMore: len(items) > limit}
+	if page.HasMore {
+		items = items[:limit]
+		page.Items = items
+		last := items[len(items)-1]
+		// The cursor timestamp is retrieved from the same stable ordering by ID.
+		err := r.db.QueryRow(ctx, `SELECT created_at FROM linguistic_items WHERE id = $1::uuid`, last.ID).Scan(&lastCreated)
+		if err != nil { return ItemPage{}, err }
+		page.NextCursor, err = encodeCursor(itemCursor{CreatedAt:lastCreated, ID:last.ID})
+		if err != nil { return ItemPage{}, err }
+	}
+	return page, nil
+}
+
+func nullableCursorTime(cursor itemCursor) any {
+	if cursor.CreatedAt.IsZero() { return nil }
+	return cursor.CreatedAt
+}
+func nullableCursorID(cursor itemCursor) any {
+	if cursor.ID == "" { return nil }
+	return cursor.ID
 }
 
 type Repository struct {
