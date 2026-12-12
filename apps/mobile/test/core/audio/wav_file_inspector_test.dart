@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hlang_mobile/core/audio/audio_capture_service.dart';
 
 void main() {
-  group('WavFileInspector', () {
+  group('WavFileInspector', () {\n    test('uses the private Storage bucket file-size ceiling', () {\n      expect(WavFileInspector.maxFileSizeBytes, 12 * 1024 * 1024);\n    });
     late Directory temporaryDirectory;
 
     setUp(() async {
