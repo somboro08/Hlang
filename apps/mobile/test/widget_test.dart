@@ -60,7 +60,9 @@ void main() {
       autosaveController: autosave,
       authSession: authSession,
     ));
-    await tester.pumpAndSettle();
+    // The inactive review tab contains a deliberately animated loading indicator.
+    // Pump one frame instead of waiting for every ticker in the IndexedStack.
+    await tester.pump();
 
     expect(find.text('Une langue,\nune richesse à découvrir.'), findsOneWidget);
     expect(find.text('Explorer par univers'), findsOneWidget);
