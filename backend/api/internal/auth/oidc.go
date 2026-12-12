@@ -117,6 +117,16 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 	return identity, nil
 }
 
+// HasRecentAuthentication checks the signed auth_time claim, not iat.
+// Refreshing an old session does not satisfy this check.
+func HasRecentAuthentication(authTime int64, now time.Time, maxAge time.Duration) bool {
+	if authTime <= 0 || maxAge <= 0 {
+		return false
+	}
+	age := now.Sub(time.Unix(authTime, 0))
+	return age >= 0 && age <= maxAge
+}
+
 type identityContextKey struct{}
 
 func IdentityFromContext(ctx context.Context) (*Identity, bool) {
