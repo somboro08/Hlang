@@ -305,8 +305,12 @@ func (r *Repository) SubmitOralTraditionRecord(ctx context.Context, contributorI
 	return nil
 }
 
-func (r *Repository) DecideOralTraditionRecord(ctx context.Context, reviewerID, recordID, decision string) error {
+func (r *Repository) DecideOralTraditionRecord(ctx context.Context, reviewerID, recordID, decision, note string) error {
 	if decision != "approve" && decision != "reject" {
+		return ErrInvalidOralTradition
+	}
+	note = strings.TrimSpace(note)
+	if len(note) > 2000 {
 		return ErrInvalidOralTradition
 	}
 	status := "rejected"
@@ -317,7 +321,12 @@ func (r *Repository) DecideOralTraditionRecord(ctx context.Context, reviewerID, 
 		visibility = "community"
 		publishedAt = time.Now().UTC()
 	}
-	tag, err := r.db.Exec(ctx, `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE oral_tradition_records
 		SET publication_status = $3, visibility = $4, reviewed_by = $2::uuid,
 			reviewed_at = now(), published_at = $5
@@ -330,5 +339,12 @@ func (r *Repository) DecideOralTraditionRecord(ctx context.Context, reviewerID, 
 	if tag.RowsAffected() == 0 {
 		return ErrOralTraditionNotAllowed
 	}
-	return nil
+	_, err = tx.Exec(ctx, `
+		INSERT INTO oral_tradition_reviews (oral_tradition_id, reviewer_id, decision, note)
+		VALUES ($1::uuid, $2::uuid, $3, NULLIF($4, ''))
+	`, recordID, reviewerID, decision, note)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
