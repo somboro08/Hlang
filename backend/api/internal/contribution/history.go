@@ -68,8 +68,9 @@ func (r *Repository) ListMyContributions(ctx context.Context, contributorID stri
 	for rows.Next() {
 		var item MyContribution
 		if err := rows.Scan(&item.ID, &item.Kind, &item.SourceText, &item.ProposedText,
-			&item.Status, &item.ReviewStatus, &item.ApproveVotes, &item.RejectVotes,
-			&item.NeedsRevisionVotes, &item.ReviewFeedback, &item.LanguageCode, &item.DurationMS, &item.CreatedAt); err != nil { return nil, err }
+			&item.Status, &item.ReviewStatus, &item.LanguageCode, &item.DurationMS,
+			&item.ApproveVotes, &item.RejectVotes, &item.NeedsRevisionVotes,
+			&item.ReviewFeedback, &item.CreatedAt); err != nil { return nil, err }
 		result = append(result, item)
 	}
 	return result, rows.Err()
