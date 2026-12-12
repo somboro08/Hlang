@@ -3,7 +3,6 @@ package contribution
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -107,4 +106,3 @@ func ValidateAudioTarget(itemID, translationID string) error {
 	return nil
 }
 
-var _ = fmt.Sprintf
