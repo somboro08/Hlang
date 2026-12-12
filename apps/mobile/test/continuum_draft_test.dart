@@ -21,6 +21,9 @@ void main() {
             'lexicalSubmissionRequestId': DraftFieldDefinition(id: 'lexicalSubmissionRequestId'),
             'lexicalSubmissionPending': DraftFieldDefinition(id: 'lexicalSubmissionPending'),
             'lexicalSubmitted': DraftFieldDefinition(id: 'lexicalSubmitted'),
+            'audioUploadId': DraftFieldDefinition(id: 'audioUploadId'),
+            'audioUploadState': DraftFieldDefinition(id: 'audioUploadState'),
+            'audioContributionId': DraftFieldDefinition(id: 'audioContributionId'),
             'audioConsentCommunityPlayback': DraftFieldDefinition(id: 'audioConsentCommunityPlayback'),
             'audioConsentResearch': DraftFieldDefinition(id: 'audioConsentResearch'),
             'audioConsentModelTraining': DraftFieldDefinition(id: 'audioConsentModelTraining'),
@@ -56,6 +59,9 @@ void main() {
         'lexicalSubmissionRequestId': 'request-123',
         'lexicalSubmissionPending': true,
         'lexicalSubmitted': false,
+        'audioUploadId': 'upload-456',
+        'audioUploadState': 'uploaded',
+        'audioContributionId': 'audio-contribution-456',
         'audioConsentCommunityPlayback': true,
         'audioConsentResearch': false,
         'audioConsentModelTraining': true,
@@ -80,6 +86,9 @@ void main() {
       expect(restoredSession.values['lexicalSubmissionRequestId'], 'request-123');
       expect(restoredSession.values['lexicalSubmissionPending'], isTrue);
       expect(restoredSession.values['lexicalSubmitted'], isFalse);
+      expect(restoredSession.values['audioUploadId'], 'upload-456');
+      expect(restoredSession.values['audioUploadState'], 'uploaded');
+      expect(restoredSession.values['audioContributionId'], 'audio-contribution-456');
       expect(restoredSession.values['audioConsentCommunityPlayback'], isTrue);
       expect(restoredSession.values['audioConsentResearch'], isFalse);
       expect(restoredSession.values['audioConsentModelTraining'], isTrue);
