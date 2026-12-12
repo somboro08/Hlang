@@ -44,8 +44,8 @@ void main() {
       baseUrl: 'https://api.hlang.test',
       client: MockClient((request) async {
         expect(request.url.path, '/v1/learning/reference');
-        return http.Response(
-          jsonEncode({
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
             'orthography': {'id': 'orth-1', 'name': 'Référentiel validé', 'version': '1.0'},
             'graphemes': [
               {'id': 'g-1', 'grapheme': 'X', 'phoneme': 'phonème validé', 'sort_order': 1}
@@ -53,8 +53,9 @@ void main() {
             'rules': [
               {'id': 'r-1', 'slug': 'rule-1', 'title': 'Règle validée', 'explanation': 'Description.', 'examples': ['Exemple'], 'sort_order': 1}
             ],
-          }),
+          })),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       }),
     );
