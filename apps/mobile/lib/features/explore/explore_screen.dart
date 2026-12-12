@@ -10,7 +10,13 @@ import '../../core/theme/hlang_theme.dart';
 import 'word_detail_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
-  const ExploreScreen({this.initialQuery = '', required this.draft, required this.autosaveController, super.key});
+  const ExploreScreen({
+    this.initialQuery = '',
+    required this.draft,
+    required this.autosaveController,
+    super.key,
+  });
+
   final DraftSession draft;
   final DraftAutosaveController autosaveController;
   final String initialQuery;
@@ -20,31 +26,44 @@ class ExploreScreen extends StatefulWidget {
 }
 
 class _ExploreScreenState extends State<ExploreScreen> {
-  static const _availableFilters = [
-    'Tout',
-    'Agriculture',
-    'Nature',
-    'Vie quotidienne',
-    'Expressions',
-    'Savoirs',
-  ];
+  static const _types = <String, String>{
+    'Tout': '',
+    'Mots': 'lexical_entry',
+    'Expressions': 'idiom',
+    'Phrases': 'phrase',
+    'Proverbes': 'proverb',
+    'Chants': 'song',
+    'Textes': 'passage',
+  };
+
   late final TextEditingController _controller;
   late final CorpusRepository _repository;
-  late Future<CorpusLoadResult> _itemsFuture;
+  late Future<CorpusPageLoadResult> _itemsFuture;
   late Future<List<CorpusLanguage>> _languagesFuture;
+  late Future<List<CorpusCategory>> _categoriesFuture;
   late String _selectedLanguageCode;
-  late String _selectedFilter;
+  String? _selectedCategoryId;
+  String _selectedType = '';
+  String? _nextCursor;
+  bool _hasMore = false;
+  bool _loadingMore = false;
+  final List<CorpusItem> _additionalItems = [];
+  Timer? _searchDebounce;
 
   @override
   void initState() {
     super.initState();
     final values = widget.draft.values;
     _selectedLanguageCode = values['languageCode'] as String? ?? 'bba';
-    final savedFilter = values['categoryFilter'] as String? ?? 'Tout';
-    _selectedFilter = _availableFilters.contains(savedFilter) ? savedFilter : 'Tout';
-    _controller = TextEditingController(text: values['searchQuery'] as String? ?? widget.initialQuery);
+    _selectedCategoryId = values['categoryId'] as String?;
+    _selectedType = values['itemType'] as String? ?? '';
+    if (!_types.values.contains(_selectedType)) _selectedType = '';
+    _controller = TextEditingController(
+      text: values['searchQuery'] as String? ?? widget.initialQuery,
+    );
     _repository = CorpusRepository(api: CorpusApi());
     _languagesFuture = _repository.listLanguages();
+    _categoriesFuture = _repository.listCategories(languageCode: _selectedLanguageCode);
     _itemsFuture = _loadItems();
   }
 
@@ -59,15 +78,67 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
-  Future<CorpusLoadResult> _loadItems() {
-    return _repository.listItems(
+  Future<CorpusPageLoadResult> _loadItems() async {
+    final result = await _repository.listItemsPage(
       languageCode: _selectedLanguageCode,
-      limit: 100,
+      query: _controller.text,
+      categoryId: _selectedCategoryId,
+      type: _selectedType,
+      limit: 30,
     );
+    _nextCursor = result.page.nextCursor;
+    _hasMore = result.page.hasMore;
+    return result;
+  }
+
+  void _refreshItems() {
+    _additionalItems.clear();
+    _nextCursor = null;
+    _hasMore = false;
+    setState(() => _itemsFuture = _loadItems());
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _nextCursor;
+    if (cursor == null || !_hasMore || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final result = await _repository.listItemsPage(
+        languageCode: _selectedLanguageCode,
+        query: _controller.text,
+        categoryId: _selectedCategoryId,
+        type: _selectedType,
+        cursor: cursor,
+        limit: 30,
+      );
+      if (!mounted) return;
+      setState(() {
+        _additionalItems.addAll(result.page.items);
+        _nextCursor = result.page.nextCursor;
+        _hasMore = result.page.hasMore;
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de charger la suite : $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _scheduleSearch(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      unawaited(_persistExploreField('searchQuery', value));
+      _refreshItems();
+    });
   }
 
   void _retry() {
-    setState(() => _itemsFuture = _loadItems());
+    _categoriesFuture = _repository.listCategories(languageCode: _selectedLanguageCode);
+    _refreshItems();
   }
 
   @override
@@ -75,12 +146,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialQuery != widget.initialQuery) {
       _controller.text = widget.initialQuery;
-      unawaited(_persistExploreField('searchQuery', widget.initialQuery));
+      _scheduleSearch(widget.initialQuery);
     }
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _controller.dispose();
     _repository.close();
     super.dispose();
@@ -88,24 +160,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final query = _controller.text.trim().toLowerCase();
-
     return SafeArea(
-      child: FutureBuilder<CorpusLoadResult>(
+      child: FutureBuilder<CorpusPageLoadResult>(
         future: _itemsFuture,
         builder: (context, snapshot) {
           final loadResult = snapshot.data;
-          final allItems = loadResult?.items ?? const <CorpusItem>[];
-          final filtered = allItems.where((item) {
-            final category = item.categoryLabel ?? 'Sans catégorie';
-            final matchesQuery = query.isEmpty ||
-                item.text.toLowerCase().contains(query) ||
-                category.toLowerCase().contains(query) ||
-                (item.description ?? '').toLowerCase().contains(query);
-            final matchesFilter = _selectedFilter == 'Tout' ||
-                category == _selectedFilter;
-            return matchesQuery && matchesFilter;
-          }).toList();
+          final items = <CorpusItem>[
+            ...?loadResult?.page.items,
+            ..._additionalItems,
+          ];
 
           return CustomScrollView(
             slivers: [
@@ -125,10 +188,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     const SizedBox(height: 6),
                     const Text(
                       'Cherche un mot ou laisse-toi guider.',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: HlangColors.secondaryInk,
-                      ),
+                      style: TextStyle(fontSize: 14, color: HlangColors.secondaryInk),
                     ),
                     const SizedBox(height: 20),
                     FutureBuilder<List<CorpusLanguage>>(
@@ -146,9 +206,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             if (!mounted || _selectedLanguageCode == selected) return;
                             setState(() {
                               _selectedLanguageCode = selected;
-                              _itemsFuture = _loadItems();
-                              unawaited(_persistExploreField('languageCode', selected));
+                              _selectedCategoryId = null;
+                              _categoriesFuture = _repository.listCategories(languageCode: selected);
+                              _refreshItems();
                             });
+                            unawaited(_persistExploreField('languageCode', selected));
                           });
                         }
                         return DropdownButtonFormField<String>(
@@ -166,11 +228,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             if (code == null || code == _selectedLanguageCode) return;
                             setState(() {
                               _selectedLanguageCode = code;
-                              _selectedFilter = 'Tout';
-                              _itemsFuture = _loadItems();
-                              unawaited(_persistExploreField('languageCode', code));
-                              unawaited(_persistExploreField('categoryFilter', 'Tout'));
+                              _selectedCategoryId = null;
+                              _categoriesFuture = _repository.listCategories(languageCode: code);
                             });
+                            _refreshItems();
+                            unawaited(_persistExploreField('languageCode', code));
+                            unawaited(_persistExploreField('categoryId', ''));
                           },
                         );
                       },
@@ -178,77 +241,105 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: _controller,
-                      onChanged: (value) {
-                        setState(() {});
-                        unawaited(_persistExploreField('searchQuery', value));
-                      },
+                      onChanged: _scheduleSearch,
                       textInputAction: TextInputAction.search,
+                      onSubmitted: (_) {
+                        _searchDebounce?.cancel();
+                        _refreshItems();
+                      },
                       decoration: InputDecoration(
                         hintText: 'Rechercher un mot, un sens…',
-                        prefixIcon: const Icon(
-                          Iconsax.search_normal_1,
-                          color: HlangColors.blue,
-                        ),
+                        prefixIcon: const Icon(Iconsax.search_normal_1, color: HlangColors.blue),
                         suffixIcon: IconButton(
                           onPressed: () {
                             _controller.clear();
-                            setState(() {});
+                            _searchDebounce?.cancel();
                             unawaited(_persistExploreField('searchQuery', ''));
+                            _refreshItems();
                           },
-                          icon: const Icon(
-                            Iconsax.close_circle,
-                            color: HlangColors.muted,
-                          ),
+                          icon: const Icon(Iconsax.close_circle, color: HlangColors.muted),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    if (snapshot.hasData)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final filter in _availableFilters)
-                            ChoiceChip(
-                              label: Text(filter),
-                              selected: _selectedFilter == filter,
-                              onSelected: (_) {
-                                setState(() => _selectedFilter = filter);
-                                unawaited(_persistExploreField('categoryFilter', filter));
-                              },
-                              selectedColor: HlangColors.blueSoft,
-                              backgroundColor: const Color(0xFFF6F8FC),
-                              side: BorderSide(
-                                color: _selectedFilter == filter
-                                    ? HlangColors.blue.withValues(alpha: 0.2)
-                                    : HlangColors.line,
-                              ),
-                              labelStyle: TextStyle(
-                                color: _selectedFilter == filter
-                                    ? HlangColors.blue
-                                    : HlangColors.secondaryInk,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      value: _selectedType,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Type de contenu',
+                        prefixIcon: Icon(Iconsax.category, color: HlangColors.blue),
                       ),
+                      items: _types.entries.map((entry) => DropdownMenuItem<String>(
+                        value: entry.value,
+                        child: Text(entry.key),
+                      )).toList(growable: false),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _selectedType = value);
+                        unawaited(_persistExploreField('itemType', value));
+                        _refreshItems();
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    FutureBuilder<List<CorpusCategory>>(
+                      future: _categoriesFuture,
+                      builder: (context, categorySnapshot) {
+                        final categories = categorySnapshot.data ?? const <CorpusCategory>[];
+                        if (categories.isEmpty && !categorySnapshot.hasError) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Catégories', style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700,
+                              color: HlangColors.secondaryInk,
+                            )),
+                            const SizedBox(height: 8),
+                            if (categorySnapshot.hasError)
+                              const Text('Catégories momentanément indisponibles.',
+                                style: TextStyle(fontSize: 12, color: HlangColors.muted))
+                            else
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('Tout'),
+                                    selected: _selectedCategoryId == null,
+                                    onSelected: (_) {
+                                      setState(() => _selectedCategoryId = null);
+                                      unawaited(_persistExploreField('categoryId', ''));
+                                      _refreshItems();
+                                    },
+                                  ),
+                                  for (final category in categories)
+                                    ChoiceChip(
+                                      label: Text(category.label),
+                                      selected: _selectedCategoryId == category.id,
+                                      onSelected: (_) {
+                                        setState(() => _selectedCategoryId = category.id);
+                                        unawaited(_persistExploreField('categoryId', category.id));
+                                        _refreshItems();
+                                      },
+                                    ),
+                                ],
+                              ),
+                          ],
+                        );
+                      },
+                    ),
                     const SizedBox(height: 22),
                     if (snapshot.connectionState == ConnectionState.waiting)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 56),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: HlangColors.blue,
-                          ),
-                        ),
+                        child: Center(child: CircularProgressIndicator(color: HlangColors.blue)),
                       )
                     else if (snapshot.hasError)
                       _ApiState(
                         icon: Iconsax.info_circle,
                         title: 'Corpus indisponible',
-                        message:
-                            'Impossible de charger les entrées depuis le serveur. Vérifie ta connexion puis réessaie.',
+                        message: 'Impossible de charger les entrées depuis le serveur. Vérifie ta connexion puis réessaie.',
                         actionLabel: 'Réessayer',
                         onAction: _retry,
                       )
@@ -265,90 +356,70 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             children: [
                               Icon(Iconsax.info_circle, color: HlangColors.blue, size: 18),
                               SizedBox(width: 9),
-                              Expanded(
-                                child: Text(
-                                  'Mode hors ligne : affichage de la dernière version du corpus synchronisée.',
-                                  style: TextStyle(fontSize: 11, color: HlangColors.secondaryInk),
-                                ),
-                              ),
+                              Expanded(child: Text(
+                                'Mode hors ligne : affichage de la dernière version du corpus synchronisée.',
+                                style: TextStyle(fontSize: 11, color: HlangColors.secondaryInk),
+                              )),
                             ],
                           ),
                         ),
                       ],
                       Row(
                         children: [
-                          Text(
-                            '${filtered.length} entrées',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: HlangColors.secondaryInk,
-                            ),
-                          ),
+                          Text('${items.length} entrées',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: HlangColors.secondaryInk)),
                           const Spacer(),
-                          const Icon(
-                            Iconsax.sort,
-                            size: 16,
-                            color: HlangColors.muted,
-                          ),
+                          const Icon(Iconsax.sort, size: 16, color: HlangColors.muted),
                           const SizedBox(width: 5),
-                          const Text(
-                            'Récentes',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: HlangColors.muted,
-                            ),
-                          ),
+                          const Text('Récentes', style: TextStyle(fontSize: 12, color: HlangColors.muted)),
                         ],
                       ),
                       const SizedBox(height: 10),
-                      if (filtered.isEmpty)
+                      if (items.isEmpty)
                         const _ApiState(
                           icon: Iconsax.search_status,
                           title: 'Aucune entrée pour le moment',
-                          message:
-                              'Le corpus ne contient pas encore d’entrée publique dans cette langue. Les contributions validées apparaîtront ici.',
+                          message: 'Le corpus ne contient pas encore d’entrée publique correspondant à ces filtres. Les contributions validées apparaîtront ici.',
                         )
                       else
-                        for (final item in filtered)
+                        for (final item in items)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: _WordRow(
                               item: item,
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      WordDetailScreen(word: item.text, itemId: item.id),
+                                  builder: (_) => WordDetailScreen(word: item.text, itemId: item.id),
                                 ),
                               ),
                             ),
                           ),
+                      if (_hasMore) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _loadingMore ? null : _loadMore,
+                            icon: _loadingMore
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                : const Icon(Iconsax.arrow_down_2),
+                            label: Text(_loadingMore ? 'Chargement…' : 'Charger plus'),
+                          ),
+                        ),
+                      ],
                     ],
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: HlangColors.blueTint,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
+                      decoration: BoxDecoration(color: HlangColors.blueTint, borderRadius: BorderRadius.circular(20)),
                       child: const Row(
                         children: [
-                          Icon(
-                            Iconsax.info_circle,
-                            color: HlangColors.blue,
-                            size: 21,
-                          ),
+                          Icon(Iconsax.info_circle, color: HlangColors.blue, size: 21),
                           SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Les entrées affichées proviennent du corpus public Hlang. Les propositions non validées ne sont pas présentées comme des traductions établies.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.45,
-                                color: HlangColors.secondaryInk,
-                              ),
-                            ),
-                          ),
+                          Expanded(child: Text(
+                            'Les entrées affichées proviennent du corpus public Hlang. Les propositions non validées ne sont pas présentées comme des traductions établies.',
+                            style: TextStyle(fontSize: 12, height: 1.45, color: HlangColors.secondaryInk),
+                          )),
                         ],
                       ),
                     ),
