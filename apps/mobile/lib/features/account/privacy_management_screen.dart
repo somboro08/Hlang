@@ -182,8 +182,30 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
           widget.authSession.message ?? 'Le mot de passe n’a pas pu être vérifié.',
         );
       }
-      final request = await _api.createRequest('deletion');
-      await _api.confirmDeletion(request.id);
+      final currentRequests = await _api.listRequests();
+      PrivacyRequestRecord? deletionRequest;
+      for (final request in currentRequests) {
+        if (request.requestType == 'deletion' && request.status == 'requested') {
+          deletionRequest = request;
+          break;
+        }
+      }
+      if (deletionRequest == null) {
+        try {
+          deletionRequest = await _api.createRequest('deletion');
+        } on PrivacyApiException catch (error) {
+          if (error.statusCode != 409) rethrow;
+          final refreshedRequests = await _api.listRequests();
+          for (final request in refreshedRequests) {
+            if (request.requestType == 'deletion' && request.status == 'requested') {
+              deletionRequest = request;
+              break;
+            }
+          }
+          if (deletionRequest == null) rethrow;
+        }
+      }
+      await _api.confirmDeletion(deletionRequest.id);
       await widget.authSession.signOut();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
