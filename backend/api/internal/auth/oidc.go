@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
@@ -15,6 +16,7 @@ type Identity struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
+	AuthTime      int64
 	DisplayName   string
 	Roles         []string
 }
@@ -68,6 +70,7 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		IsAnonymous       bool   `json:"is_anonymous"`
 		Email             string `json:"email"`
 		EmailVerified     bool   `json:"email_verified"`
+		AuthTime          int64  `json:"auth_time"`
 		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
 		AppMetadata struct {
@@ -95,6 +98,7 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		Subject:       token.Subject,
 		Email:         strings.TrimSpace(claims.Email),
 		EmailVerified: claims.EmailVerified && strings.TrimSpace(claims.Email) != "",
+		AuthTime:      claims.AuthTime,
 		DisplayName:   strings.TrimSpace(claims.Name),
 		Roles:         trustedRoles(claims.AppMetadata.Role, claims.AppMetadata.Roles),
 	}
