@@ -28,11 +28,19 @@ type AudioStorage interface {
 	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
 
+type ImageStorage interface {
+	CreateSignedImageUpload(context.Context, string, string) (string, error)
+	CreateSignedImageDownload(context.Context, string, int) (string, error)
+	VerifyImageObject(context.Context, string, string, int64, string) (bool, error)
+	DeleteImageObject(context.Context, string) error
+}
+
 type Dependencies struct {
 	Logger *slog.Logger
 	DB *pgxpool.Pool
 	AuthVerifier auth.TokenVerifier
 	AudioStorage AudioStorage
+	ImageStorage ImageStorage
 }
 type Router struct {
 	logger *slog.Logger
@@ -43,12 +51,13 @@ type Router struct {
 	consents *contribution.Repository
 	verifier auth.TokenVerifier
 	audioStorage AudioStorage
+	imageStorage ImageStorage
 }
 
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil { logger = slog.Default() }
-	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage}
+	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage, imageStorage:deps.ImageStorage}
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
 		r.learning = learning.NewRepository(deps.DB)
