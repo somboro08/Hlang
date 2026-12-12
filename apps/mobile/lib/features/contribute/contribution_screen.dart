@@ -22,6 +22,10 @@ class _ContributionScreenState extends State<ContributionScreen> {
   late final TextEditingController _exampleSource;
   late final TextEditingController _exampleTarget;
   bool _saving = false;
+  bool _consentCommunityPlayback = false;
+  bool _consentResearch = false;
+  bool _consentModelTraining = false;
+  bool _consentPublicDistribution = false;
 
   @override
   void initState() {
@@ -32,6 +36,10 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _context = TextEditingController(text: values['context'] as String? ?? '');
     _exampleSource = TextEditingController(text: values['exampleSource'] as String? ?? '');
     _exampleTarget = TextEditingController(text: values['exampleTarget'] as String? ?? '');
+    _consentCommunityPlayback = values['audioConsentCommunityPlayback'] as bool? ?? false;
+    _consentResearch = values['audioConsentResearch'] as bool? ?? false;
+    _consentModelTraining = values['audioConsentModelTraining'] as bool? ?? false;
+    _consentPublicDistribution = values['audioConsentPublicDistribution'] as bool? ?? false;
   }
 
   @override
@@ -51,6 +59,154 @@ class _ContributionScreenState extends State<ContributionScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Le brouillon n’a pas pu être sauvegardé : $error')));
     }
+  }
+
+  Future<void> _setAudioConsent(String field, bool value) async {
+    final previous = switch (field) {
+      'audioConsentCommunityPlayback' => _consentCommunityPlayback,
+      'audioConsentResearch' => _consentResearch,
+      'audioConsentModelTraining' => _consentModelTraining,
+      'audioConsentPublicDistribution' => _consentPublicDistribution,
+      _ => false,
+    };
+    setState(() {
+      switch (field) {
+        case 'audioConsentCommunityPlayback':
+          _consentCommunityPlayback = value;
+        case 'audioConsentResearch':
+          _consentResearch = value;
+        case 'audioConsentModelTraining':
+          _consentModelTraining = value;
+        case 'audioConsentPublicDistribution':
+          _consentPublicDistribution = value;
+      }
+    });
+    try {
+      await widget.draft.updateFields({
+        field: value,
+        'audioConsentVersion': 'audio-consent-v1',
+        'audioConsentUpdatedAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        switch (field) {
+          case 'audioConsentCommunityPlayback':
+            _consentCommunityPlayback = previous;
+          case 'audioConsentResearch':
+            _consentResearch = previous;
+          case 'audioConsentModelTraining':
+            _consentModelTraining = previous;
+          case 'audioConsentPublicDistribution':
+            _consentPublicDistribution = previous;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Le choix de consentement n’a pas pu être sauvegardé. Réessaie.'),
+        ),
+      );
+    }
+  }
+
+  Widget _buildAudioConsentCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: HlangColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Iconsax.shield_tick, color: HlangColors.blue, size: 20),
+              SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  'Tes choix pour l’utilisation de ta voix',
+                  style: TextStyle(
+                    color: HlangColors.ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Chaque autorisation est indépendante. Tu peux enregistrer un brouillon sans autoriser ces usages. Aucun fichier audio n’est envoyé à ce stade.',
+            style: TextStyle(
+              color: HlangColors.secondaryInk,
+              fontSize: 12,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _consentTile(
+            value: _consentCommunityPlayback,
+            title: 'Écoute par la communauté',
+            subtitle: 'Autoriser les membres Hlang à écouter cet audio.',
+            onChanged: (value) => _setAudioConsent('audioConsentCommunityPlayback', value),
+          ),
+          _consentTile(
+            value: _consentResearch,
+            title: 'Recherche scientifique',
+            subtitle: 'Utilisation dans des travaux et analyses de recherche.',
+            onChanged: (value) => _setAudioConsent('audioConsentResearch', value),
+          ),
+          _consentTile(
+            value: _consentModelTraining,
+            title: 'Entraînement de modèles IA',
+            subtitle: 'Utilisation pour entraîner ou évaluer des modèles vocaux.',
+            onChanged: (value) => _setAudioConsent('audioConsentModelTraining', value),
+          ),
+          _consentTile(
+            value: _consentPublicDistribution,
+            title: 'Diffusion publique',
+            subtitle: 'Autoriser la redistribution dans des corpus ouverts.',
+            onChanged: (value) => _setAudioConsent('audioConsentPublicDistribution', value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _consentTile({
+    required bool value,
+    required String title,
+    required String subtitle,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return CheckboxListTile(
+      value: value,
+      onChanged: (next) {
+        if (next != null) onChanged(next);
+      },
+      activeColor: HlangColors.blue,
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        title,
+        style: const TextStyle(
+          color: HlangColors.ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(
+          color: HlangColors.secondaryInk,
+          fontSize: 11,
+          height: 1.35,
+        ),
+      ),
+    );
   }
 
   Future<void> _saveNow() async {
@@ -91,6 +247,8 @@ class _ContributionScreenState extends State<ContributionScreen> {
             ]),
           ),
           const SizedBox(height: 20),
+          _buildAudioConsentCard(),
+          const SizedBox(height: 14),
           AudioCapturePanel(draft: widget.draft),
           const SizedBox(height: 24),
           const _FieldLabel(number: '01', title: 'Le mot ou l’expression', subtitle: 'La forme de départ en français.'),
