@@ -79,7 +79,7 @@ class _PasswordRecoveryScreenState extends State<PasswordRecoveryScreen> {
               padding: const EdgeInsets.all(24),
               children: [
                 const SizedBox(height: 20),
-                const Icon(Icons.lock_reset_outlined, size: 48),
+                const Icon(Icons.lock_reset, size: 48),
                 const SizedBox(height: 18),
                 Text(
                   _codeSent ? 'Vérifier le code reçu' : 'Mot de passe oublié ?',
