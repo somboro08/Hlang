@@ -137,6 +137,14 @@ class OralTraditionApi {
     return OralTraditionRecord.fromJson(payload);
   }
 
+  Future<void> setVisibility(String recordId, String visibility) async {
+    await _request(
+      'PUT',
+      '/v1/me/oral-traditions/$recordId/visibility',
+      body: {'visibility': visibility},
+    );
+  }
+
   Future<void> submit(String recordId) async {
     await _request('POST', '/v1/me/oral-traditions/$recordId/submit');
   }
