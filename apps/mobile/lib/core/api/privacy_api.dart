@@ -118,6 +118,12 @@ class PrivacyApi {
     if (response.statusCode == 409) {
       throw const PrivacyApiException('Une demande de ce type est déjà en cours.', statusCode: 409);
     }
+    if (response.statusCode == 428) {
+      throw const PrivacyApiException(
+        'Reconnecte-toi avec ton mot de passe pour confirmer cette suppression.',
+        statusCode: 428,
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw PrivacyApiException(
         'La demande a échoué (HTTP ${response.statusCode}).',
