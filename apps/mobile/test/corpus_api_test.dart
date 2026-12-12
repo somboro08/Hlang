@@ -103,6 +103,68 @@ void main() {
     client.close();
   });
 
+  test('loads language-scoped corpus categories', () async {
+    final client = CorpusApi(
+      baseUrl: 'https://api.hlang.test',
+      client: MockClient((request) async {
+        expect(request.url.path, '/v1/categories');
+        expect(request.url.queryParameters['language_code'], 'bba');
+        return http.Response(
+          jsonEncode([
+            {'id': 'cat-1', 'slug': 'nature', 'label': 'Nature', 'language_code': 'bba', 'sort_order': 1},
+          ]),
+          200,
+        );
+      }),
+    );
+    final categories = await client.listCategories(languageCode: 'bba');
+    expect(categories.single.id, 'cat-1');
+    expect(categories.single.label, 'Nature');
+    client.close();
+  });
+
+  test('sends server-side filters and parses cursor pagination', () async {
+    final client = CorpusApi(
+      baseUrl: 'https://api.hlang.test',
+      client: MockClient((request) async {
+        expect(request.url.path, '/v1/items/page');
+        expect(request.url.queryParameters['language_code'], 'bba');
+        expect(request.url.queryParameters['q'], 'eau');
+        expect(request.url.queryParameters['category_id'], 'cat-1');
+        expect(request.url.queryParameters['type'], 'proverb');
+        expect(request.url.queryParameters['cursor'], 'cursor-2');
+        return http.Response(
+          jsonEncode({
+            'items': [
+              {
+                'id': 'item-2',
+                'language_code': 'bba',
+                'type': 'proverb',
+                'text': 'expression',
+                'category_id': 'cat-1',
+                'category_label': 'Nature',
+              }
+            ],
+            'next_cursor': 'cursor-3',
+            'has_more': true,
+          }),
+          200,
+        );
+      }),
+    );
+    final page = await client.listItemsPage(
+      languageCode: 'bba',
+      query: 'eau',
+      categoryId: 'cat-1',
+      type: 'proverb',
+      cursor: 'cursor-2',
+    );
+    expect(page.items.single.text, 'expression');
+    expect(page.hasMore, isTrue);
+    expect(page.nextCursor, 'cursor-3');
+    client.close();
+  });
+
   test('surfaces non-success HTTP responses', () async {
     final client = CorpusApi(
       baseUrl: 'https://api.hlang.test',
