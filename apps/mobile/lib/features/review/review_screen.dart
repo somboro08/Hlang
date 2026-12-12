@@ -219,6 +219,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final id = task['id'] is String ? task['id'] as String : '';
     final type = task['target_type'] == 'audio' ? 'Enregistrement audio' : 'Traduction';
     final prompt = (task['text'] as String? ?? '').trim();
+    final sourceText = (task['source_text'] as String? ?? '').trim();
+    final proposedText = (task['proposed_text'] as String? ?? prompt).trim();
     final isAudio = task['target_type'] == 'audio';
     final busy = _votingTaskId == id;
     return Container(
@@ -260,8 +262,25 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          if (sourceText.isNotEmpty) ...[
+            const Text(
+              'Texte source',
+              style: TextStyle(color: HlangColors.muted, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              sourceText,
+              style: const TextStyle(color: HlangColors.ink, fontSize: 15, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Proposition à vérifier',
+              style: TextStyle(color: HlangColors.muted, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+          ],
           Text(
-            prompt.isEmpty ? 'Aucun texte fourni avec cette contribution.' : prompt,
+            proposedText.isEmpty ? (prompt.isEmpty ? 'Aucun texte fourni avec cette contribution.' : prompt) : proposedText,
             style: const TextStyle(
               color: HlangColors.ink,
               fontSize: 16,
