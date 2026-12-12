@@ -20,12 +20,20 @@ func TestHealthEndpoint(t *testing.T) {
  if rec.Header().Get("X-Content-Type-Options") != "nosniff" { t.Fatal("security headers were not applied") }
 }
 
-func TestReadinessRequiresDatabase(t *testing.T) {
+func TestReadinessRequiresDatabaseAndReportsCapabilities(t *testing.T) {
  handler := NewRouter(Dependencies{})
  req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
  rec := httptest.NewRecorder()
  handler.ServeHTTP(rec, req)
  if rec.Code != http.StatusServiceUnavailable { t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable) }
+ var body map[string]string
+ if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil { t.Fatal(err) }
+ if body["status"] != "not_ready" || body["database"] != "unavailable" {
+  t.Fatalf("unexpected readiness payload: %#v", body)
+ }
+ if body["authentication"] != "disabled" || body["audio_storage"] != "disabled" {
+  t.Fatalf("optional capability status missing: %#v", body)
+ }
 }
 
 func TestMetadataEndpoint(t *testing.T) {
