@@ -68,6 +68,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
 		mux.Handle("POST /v1/contributions/lexical", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitLexicalContribution)))
+		mux.Handle("GET /v1/me/contributions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyContributions)))
+		mux.Handle("PATCH /v1/me/contributions/{id}/correction", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.correctMyContribution)))
 		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
 		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
 	}
@@ -596,6 +598,106 @@ func (r *Router) submitReviewVote(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
+
+
+type contributionCorrectionRequest struct {
+	Text string `json:"text"`
+	ConfidenceNote string `json:"confidence_note"`
+}
+
+func (r *Router) correctMyContribution(w http.ResponseWriter, req *http.Request) {
+	translationID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(translationID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_translation_id_required"})
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 4096)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body contributionCorrectionRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_correction_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_correction_payload"})
+		return
+	}
+	body.Text = strings.TrimSpace(body.Text)
+	body.ConfidenceNote = strings.TrimSpace(body.ConfidenceNote)
+	if body.Text == "" || len(body.Text) > 1000 || len(body.ConfidenceNote) > 500 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_correction_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve correction author profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_correct_contribution"})
+		return
+	}
+	result, err := r.consents.CorrectContribution(ctx, profileResult.ID, translationID, contribution.ContributionCorrectionInput{
+		Text:body.Text, ConfidenceNote:body.ConfidenceNote,
+	})
+	switch {
+	case errors.Is(err, contribution.ErrInvalidCorrection):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_correction_payload"})
+	case errors.Is(err, contribution.ErrCorrectionNotAllowed):
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"contribution_not_awaiting_correction"})
+	case err != nil:
+		r.logger.Error("correct contribution failed", "error", err, "translation_id", translationID)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_correct_contribution"})
+	default:
+		writeJSON(w, http.StatusCreated, result)
+	}
+}
+
+func (r *Router) listMyContributions(w http.ResponseWriter, req *http.Request) {
+	limit := 30
+	if raw := req.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 100 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"limit_must_be_between_1_and_100"})
+			return
+		}
+		limit = parsed
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve contribution history profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_contribution_history"})
+		return
+	}
+	items, err := r.consents.ListMyContributions(ctx, profileResult.ID, limit)
+	if err != nil {
+		r.logger.Error("list contributor history failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_contribution_history"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"contributions":items})
+}
 
 type lexicalContributionRequest struct {
 	RequestID string `json:"request_id"`
