@@ -42,7 +42,7 @@ class _LearnScreenState extends State<LearnScreen> {
   }
 
   void _refresh() {
-    final generation = ++_requestGeneration;
+    _requestGeneration++;
     final language = _languageCode;
     final type = _selectedType;
     final level = _selectedLevel;
@@ -55,10 +55,6 @@ class _LearnScreenState extends State<LearnScreen> {
     setState(() {
       _unitsFuture = units;
       _referenceFuture = reference;
-    });
-    units.catchError((Object _) {
-      if (mounted && generation == _requestGeneration) setState(() {});
-      return <LearningUnit>[];
     });
   }
 
@@ -383,70 +379,114 @@ class _LearnScreenState extends State<LearnScreen> {
   );
 }
 
-class LearningUnitDetailScreen extends StatelessWidget {
+class LearningUnitDetailScreen extends StatefulWidget {
   const LearningUnitDetailScreen({required this.unit, required this.api, super.key});
   final LearningUnit unit;
   final LearningApi api;
 
   @override
+  State<LearningUnitDetailScreen> createState() => _LearningUnitDetailScreenState();
+}
+
+class _LearningUnitDetailScreenState extends State<LearningUnitDetailScreen> {
+  late Future<LearningUnit> _unitFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _unitFuture = _load();
+  }
+
+  Future<LearningUnit> _load() => widget.api.getUnit(
+    languageCode: widget.unit.languageCode,
+    slug: widget.unit.slug,
+  );
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Leçon')),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 30),
-        children: [
-          Text(unit.title, style: const TextStyle(
-            fontSize: 27, height: 1.2, fontWeight: FontWeight.w800, color: HlangColors.ink,
-          )),
-          const SizedBox(height: 8),
-          Text(unit.summary, style: const TextStyle(
-            fontSize: 14, height: 1.5, color: HlangColors.secondaryInk,
-          )),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, children: [
-            _MetadataChip(label: _levelLabel(unit.level)),
-            _MetadataChip(label: '${unit.estimatedMinutes} min'),
-            _MetadataChip(label: 'Version ${unit.version}'),
-          ]),
-          const SizedBox(height: 22),
-          if (unit.sections.isEmpty)
-            const Text('Cette leçon ne contient pas encore de sections publiées.')
-          else
-            for (final section in unit.sections)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 22),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(section.title, style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800, color: HlangColors.ink,
-                    )),
-                    const SizedBox(height: 8),
-                    SelectableText(section.body, style: const TextStyle(
-                      fontSize: 15, height: 1.65, color: HlangColors.secondaryInk,
-                    )),
-                    for (final example in section.examples)
-                      Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(top: 9),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: HlangColors.blueTint,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: SelectableText(example, style: const TextStyle(
-                          fontSize: 14, height: 1.5, color: HlangColors.blueDark,
-                          fontWeight: FontWeight.w600,
-                        )),
-                      ),
-                  ],
+      child: FutureBuilder<LearningUnit>(
+        future: _unitFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator(color: HlangColors.blue));
+          }
+          if (snapshot.hasError) {
+            return Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Iconsax.info_circle, color: HlangColors.amber, size: 30),
+                const SizedBox(height: 12),
+                const Text('Cette leçon est momentanément inaccessible.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: HlangColors.secondaryInk)),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () => setState(() => _unitFuture = _load()),
+                  child: const Text('Réessayer'),
                 ),
+              ]),
+            ));
+          }
+          final unit = snapshot.data ?? widget.unit;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 30),
+            children: [
+              Text(unit.title, style: const TextStyle(
+                fontSize: 27, height: 1.2, fontWeight: FontWeight.w800, color: HlangColors.ink,
+              )),
+              const SizedBox(height: 8),
+              Text(unit.summary, style: const TextStyle(
+                fontSize: 14, height: 1.5, color: HlangColors.secondaryInk,
+              )),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, children: [
+                _MetadataChip(label: _levelLabel(unit.level)),
+                _MetadataChip(label: '${unit.estimatedMinutes} min'),
+                _MetadataChip(label: 'Version ${unit.version}'),
+              ]),
+              const SizedBox(height: 22),
+              if (unit.sections.isEmpty)
+                const Text('Cette leçon ne contient pas encore de sections publiées.')
+              else
+                for (final section in unit.sections)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(section.title, style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w800, color: HlangColors.ink,
+                        )),
+                        const SizedBox(height: 8),
+                        SelectableText(section.body, style: const TextStyle(
+                          fontSize: 15, height: 1.65, color: HlangColors.secondaryInk,
+                        )),
+                        for (final example in section.examples)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 9),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: HlangColors.blueTint,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: SelectableText(example, style: const TextStyle(
+                              fontSize: 14, height: 1.5, color: HlangColors.blueDark,
+                              fontWeight: FontWeight.w600,
+                            )),
+                          ),
+                      ],
+                    ),
+                  ),
+              const Text(
+                'Cette ressource est une version publiée du portail Hlang. Signale toute erreur linguistique à l’équipe de validation.',
+                style: TextStyle(fontSize: 11, height: 1.5, color: HlangColors.muted),
               ),
-          const Text(
-            'Cette ressource est une version publiée du portail Hlang. Signale toute erreur linguistique à l’équipe de validation.',
-            style: TextStyle(fontSize: 11, height: 1.5, color: HlangColors.muted),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     ),
   );
