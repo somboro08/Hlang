@@ -423,6 +423,10 @@ func (r *Router) getReviewAudioURL(w http.ResponseWriter, req *http.Request) {
 			AND rt.contributor_id <> $2::uuid
 			AND rt.status IN ('open', 'in_progress')
 			AND (rt.due_at IS NULL OR rt.due_at > now())
+			AND NOT EXISTS (
+				SELECT 1 FROM review_votes rv
+				WHERE rv.task_id = rt.id AND rv.reviewer_id = $2::uuid
+			)
 	`, taskID, profileResult.ID).Scan(&objectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error":"review_audio_not_available"})
