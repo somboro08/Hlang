@@ -37,6 +37,7 @@ func NewSupabase(projectURL, serviceKey, bucket string) (*Supabase, error) {
 
 type signedUploadResponse struct {
 	SignedURL string `json:"signedURL"`
+	SignedUrl string `json:"signedUrl"`
 	Token string `json:"token"`
 }
 
@@ -61,6 +62,7 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	}
 	var payload signedUploadResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload); err != nil { return "", fmt.Errorf("invalid Supabase signed-upload response: %w", err) }
+	if payload.SignedURL == "" { payload.SignedURL = payload.SignedUrl }
 	if payload.SignedURL == "" { return "", fmt.Errorf("Supabase returned an empty signed-upload URL") }
 	if strings.HasPrefix(payload.SignedURL, "https://") { return payload.SignedURL, nil }
 	if strings.HasPrefix(payload.SignedURL, "/storage/v1/") { return s.baseURL + payload.SignedURL, nil }
