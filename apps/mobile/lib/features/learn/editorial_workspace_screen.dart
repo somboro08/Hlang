@@ -258,7 +258,7 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
                       for (var i = 0; i < sectionTitles.length; i++) ...[
                         Align(
                           alignment: Alignment.centerLeft,
-                          child: Text('Section ' + (i + 1).toString(),
+                          child: Text('Section ${i + 1}',
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                         TextFormField(
