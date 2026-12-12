@@ -284,15 +284,24 @@ func (r *Repository) MediaAssetDownloadMetadata(ctx context.Context, ownerID, as
 	return objectKey, err
 }
 
-func (r *Repository) DecideMediaAsset(ctx context.Context, reviewerID, assetID, decision string) error {
+func (r *Repository) DecideMediaAsset(ctx context.Context, reviewerID, assetID, decision, note string) error {
 	if decision != "approve" && decision != "reject" {
+		return ErrInvalidMediaAsset
+	}
+	note = strings.TrimSpace(note)
+	if len(note) > 2000 {
 		return ErrInvalidMediaAsset
 	}
 	status := "rejected"
 	if decision == "approve" {
 		status = "approved"
 	}
-	tag, err := r.db.Exec(ctx, `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		UPDATE media_assets
 		SET status = $3, visibility = CASE WHEN $3 = 'approved' THEN 'community' ELSE 'private' END
 		WHERE id = $1::uuid AND status = 'pending_review' AND owner_id <> $2::uuid
@@ -303,9 +312,15 @@ func (r *Repository) DecideMediaAsset(ctx context.Context, reviewerID, assetID, 
 	if tag.RowsAffected() == 0 {
 		return ErrMediaAssetNotAllowed
 	}
-	return nil
+	_, err = tx.Exec(ctx, `
+		INSERT INTO media_asset_reviews (media_asset_id, reviewer_id, decision, note)
+		VALUES ($1::uuid, $2::uuid, $3, NULLIF($4, ''))
+	`, assetID, reviewerID, decision, note)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
-
 
 func (r *Repository) RemoveMyMediaAsset(ctx context.Context, ownerID, assetID string) (string, error) {
 	var objectKey string
