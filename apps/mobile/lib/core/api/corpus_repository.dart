@@ -16,6 +16,13 @@ class CorpusLoadResult {
   final bool isFromCache;
 }
 
+
+class CorpusPageLoadResult {
+  const CorpusPageLoadResult({required this.page, required this.isFromCache});
+  final CorpusItemPage page;
+  final bool isFromCache;
+}
+
 /// Loads public corpus entries from the API and keeps the last successful
 /// response locally so exploration remains available without connectivity.
 class CorpusRepository {
@@ -63,6 +70,86 @@ class CorpusRepository {
           .toList(growable: false);
     } on Object {
       return null;
+    }
+  }
+
+
+  Future<List<CorpusCategory>> listCategories({required String languageCode}) async {
+    try {
+      final categories = await _api.listCategories(languageCode: languageCode);
+      try {
+        final preferences = await _preferencesLoader();
+        await preferences.setString(
+          'hlang.corpus.categories.v1.$languageCode',
+          jsonEncode(categories.map((category) => {
+            'id': category.id,
+            'slug': category.slug,
+            'label': category.label,
+            if (category.languageCode != null) 'language_code': category.languageCode,
+            if (category.parentId != null) 'parent_id': category.parentId,
+            if (category.description != null) 'description': category.description,
+            'sort_order': category.sortOrder,
+          }).toList()),
+        );
+      } on Object {
+        // Keep live categories even when local persistence is unavailable.
+      }
+      return categories;
+    } on CorpusApiException catch (error) {
+      if (error.statusCode != null && error.statusCode! < 500) rethrow;
+      final preferences = await _preferencesLoader();
+      final payload = preferences.getString('hlang.corpus.categories.v1.$languageCode');
+      if (payload == null) rethrow;
+      try {
+        final decoded = jsonDecode(payload);
+        if (decoded is! List) rethrow;
+        return decoded
+            .map((entry) => CorpusCategory.fromJson(Map<String, dynamic>.from(entry as Map)))
+            .toList(growable: false);
+      } on Object {
+        rethrow;
+      }
+    }
+  }
+
+  Future<CorpusPageLoadResult> listItemsPage({
+    required String languageCode,
+    String query = '',
+    String? categoryId,
+    String? type,
+    String? cursor,
+    int limit = 30,
+  }) async {
+    try {
+      final page = await _api.listItemsPage(
+        languageCode: languageCode,
+        query: query,
+        categoryId: categoryId,
+        type: type,
+        cursor: cursor,
+        limit: limit,
+      );
+      if ((cursor == null || cursor.isEmpty) &&
+          query.trim().isEmpty && categoryId == null && (type == null || type.isEmpty)) {
+        try {
+          await _saveCache(languageCode, page.items);
+        } on Object {
+          // The successful API response remains authoritative.
+        }
+      }
+      return CorpusPageLoadResult(page: page, isFromCache: false);
+    } on CorpusApiException catch (error) {
+      if ((cursor != null && cursor.isNotEmpty) || query.trim().isNotEmpty ||
+          categoryId != null || (type != null && type.isNotEmpty) ||
+          (error.statusCode != null && error.statusCode! < 500)) {
+        rethrow;
+      }
+      final cached = await _readCache(languageCode);
+      if (cached == null) rethrow;
+      return CorpusPageLoadResult(
+        page: CorpusItemPage(items: cached, hasMore: false),
+        isFromCache: true,
+      );
     }
   }
 
