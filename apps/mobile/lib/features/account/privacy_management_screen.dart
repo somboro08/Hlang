@@ -130,6 +130,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
                   controller: passwordController,
                   obscureText: true,
                   autofillHints: const [AutofillHints.password],
+                  onChanged: (_) => setDialogState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Mot de passe actuel',
                     border: OutlineInputBorder(),
