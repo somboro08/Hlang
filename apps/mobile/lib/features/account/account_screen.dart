@@ -128,7 +128,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         TextFormField(
                           controller: _localeController,
                           maxLength: 24,
-                          decoration: const InputDecoration(labelText: 'Langue de l’application', hintText: 'fr ou fr-BJ'),
+                          decoration: const InputDecoration(labelText: 'Langue de l’application', hintText: 'fr ou fr-bj'),
                           validator: (value) {
                             final locale = value?.trim() ?? '';
                             return RegExp(r'^[a-z]{2,3}(-[a-z0-9]{2,8})?
@@ -277,7 +277,7 @@ class _AccountScreenState extends State<AccountScreen> {
 }
 ).hasMatch(locale)
                                 ? null
-                                : 'Format attendu : fr ou fr-BJ.';
+                                : 'Format attendu : fr ou fr-bj.';
                           },
                         ),
                         const SizedBox(height: 14),
