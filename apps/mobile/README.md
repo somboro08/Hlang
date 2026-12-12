@@ -51,3 +51,8 @@ La compilation mobile et les tests doivent rester verts avant toute livraison. L
 Créer dans Supabase un bucket **privé** `hlang-audio-private`, avec une limite de 20 Mio et le type `audio/wav` autorisé. Sur Render, configurer `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et éventuellement `HLANG_AUDIO_BUCKET` sur le service Go. La clé service-role reste strictement côté serveur.
 
 Appliquer `backend/database/migrations/007_audio_upload_pipeline.sql` après les migrations précédentes avant d'activer les routes audio.
+
+
+## Community review
+
+The **Vérifier** destination loads the authenticated review queue from the Go API. Audio tasks request a fresh five-minute private playback URL only when the user presses play; the app never stores that URL in Continuum. Voting is sent to the API and the task is removed from the local queue only after the server confirms the vote. The server remains authoritative for self-review prevention, consent eligibility, duplicate votes and task closure.
