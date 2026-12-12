@@ -124,7 +124,7 @@ class AudioContributionApi {
 
     late final http.StreamedResponse streamed;
     try {
-      streamed = await _client.send(request).timeout(const Duration(minutes: 2));
+      streamed = await _client.send(request).timeout(const Duration(minutes: 3));
     } on Exception {
       throw const AudioContributionApiException('Envoi interrompu. Le brouillon audio est conservé sur cet appareil.');
     }
