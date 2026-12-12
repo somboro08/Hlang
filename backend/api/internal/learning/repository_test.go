@@ -36,7 +36,7 @@ func TestScanUnitDecodesPublishedSections(t *testing.T) {
 	}}
 	unit, err := scanUnit(row)
 	if err != nil { t.Fatal(err) }
-	if unit.LanguageCode != "bba" || unit.Type != "grammar" || unit.Version != 2 {
+	if unit.LanguageCode != "bba" || unit.Type != "grammar" || unit.Version != 2 || unit.Status != "published" {
 		t.Fatalf("unexpected unit metadata: %+v", unit)
 	}
 	if len(unit.Sections) != 1 || unit.Sections[0].Title != "Repères" ||
@@ -63,6 +63,7 @@ func TestScanUnitRejectsMalformedPublishedSections(t *testing.T) {
 		0,
 		1,
 		time.Now().UTC(),
+		"published",
 	}}
 	if _, err := scanUnit(row); err == nil {
 		t.Fatal("expected malformed published sections to be rejected")
