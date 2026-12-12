@@ -24,7 +24,7 @@ func TestValidAudioUpload(t *testing.T) {
 		mutate func(*AudioUploadInput)
 	}{
 		{"invalid MIME", func(v *AudioUploadInput) { v.MimeType = "audio/mpeg" }},
-		{"oversized file", func(v *AudioUploadInput) { v.FileSizeBytes = 20*1024*1024 + 1 }},
+		{"oversized file", func(v *AudioUploadInput) { v.FileSizeBytes = 12*1024*1024 + 1 }},
 		{"short duration", func(v *AudioUploadInput) { v.DurationMS = 499 }},
 		{"wrong sample rate", func(v *AudioUploadInput) { v.SampleRateHz = 44100 }},
 		{"stereo", func(v *AudioUploadInput) { v.Channels = 2 }},
