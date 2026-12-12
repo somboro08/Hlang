@@ -3,6 +3,7 @@ package learning
 import (
 	"database/sql"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,4 +96,12 @@ func TestEditorialSlugAndUUIDValidators(t *testing.T) {
 	for _,value:=range []string{"a","../x","UPPER","lesson_2",""} { if validEditorialSlug(value) { t.Errorf("slug %q should be invalid",value) } }
 	if !validUUIDString("00000000-0000-4000-8000-000000000001") { t.Fatal("canonical UUID rejected") }
 	if validUUIDString("00000000-0000-4000-8000-00000000000z") { t.Fatal("invalid UUID accepted") }
+}
+
+func TestValidateReviewDecision(t *testing.T) {
+	if err := validateReviewDecision(true, ""); err != nil { t.Fatalf("approval without note rejected: %v", err) }
+	if err := validateReviewDecision(true, "Good work"); err != nil { t.Fatalf("approval with note rejected: %v", err) }
+	if err := validateReviewDecision(false, "Please clarify the source"); err != nil { t.Fatalf("rejection with note rejected: %v", err) }
+	if err := validateReviewDecision(false, "  "); err == nil { t.Fatal("rejection without actionable feedback accepted") }
+	if err := validateReviewDecision(true, strings.Repeat("x", 4001)); err == nil { t.Fatal("oversized review note accepted") }
 }
