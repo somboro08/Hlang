@@ -23,30 +23,36 @@ class AudioUploadTicket {
     required this.audioContributionId,
     required this.uploadUrl,
     required this.contentType,
+    this.alreadyUploaded = false,
   });
   final String uploadId;
   final String audioContributionId;
   final String uploadUrl;
   final String contentType;
+  final bool alreadyUploaded;
 
   factory AudioUploadTicket.fromJson(Map<String, dynamic> json) {
     final uploadId = json['upload_id'];
     final contributionId = json['audio_contribution_id'];
     final uploadUrl = json['upload_url'];
     final contentType = json['content_type'];
+    final alreadyUploaded = json['already_uploaded'] == true;
     if (uploadId is! String || contributionId is! String ||
         uploadUrl is! String || contentType is! String) {
       throw const FormatException('Invalid audio upload ticket');
     }
-    final uri = Uri.tryParse(uploadUrl);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw const FormatException('Unsafe audio upload URL');
+    if (!alreadyUploaded) {
+      final uri = Uri.tryParse(uploadUrl);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        throw const FormatException('Unsafe audio upload URL');
+      }
     }
     return AudioUploadTicket(
       uploadId: uploadId,
       audioContributionId: contributionId,
       uploadUrl: uploadUrl,
       contentType: contentType,
+      alreadyUploaded: alreadyUploaded,
     );
   }
 }
