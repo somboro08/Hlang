@@ -18,6 +18,9 @@ void main() {
             'context': DraftFieldDefinition(id: 'context'),
             'exampleSource': DraftFieldDefinition(id: 'exampleSource'),
             'exampleTarget': DraftFieldDefinition(id: 'exampleTarget'),
+            'lexicalSubmissionRequestId': DraftFieldDefinition(id: 'lexicalSubmissionRequestId'),
+            'lexicalSubmissionPending': DraftFieldDefinition(id: 'lexicalSubmissionPending'),
+            'lexicalSubmitted': DraftFieldDefinition(id: 'lexicalSubmitted'),
             'audioConsentCommunityPlayback': DraftFieldDefinition(id: 'audioConsentCommunityPlayback'),
             'audioConsentResearch': DraftFieldDefinition(id: 'audioConsentResearch'),
             'audioConsentModelTraining': DraftFieldDefinition(id: 'audioConsentModelTraining'),
@@ -50,6 +53,9 @@ void main() {
         'context': 'Utilisé pour parler de l’eau potable.',
         'exampleSource': 'Je bois de l’eau.',
         'exampleTarget': 'Exemple dans la langue cible.',
+        'lexicalSubmissionRequestId': 'request-123',
+        'lexicalSubmissionPending': true,
+        'lexicalSubmitted': false,
         'audioConsentCommunityPlayback': true,
         'audioConsentResearch': false,
         'audioConsentModelTraining': true,
@@ -71,6 +77,9 @@ void main() {
       expect(restoredSession.values['context'], 'Utilisé pour parler de l’eau potable.');
       expect(restoredSession.values['exampleSource'], 'Je bois de l’eau.');
       expect(restoredSession.values['exampleTarget'], 'Exemple dans la langue cible.');
+      expect(restoredSession.values['lexicalSubmissionRequestId'], 'request-123');
+      expect(restoredSession.values['lexicalSubmissionPending'], isTrue);
+      expect(restoredSession.values['lexicalSubmitted'], isFalse);
       expect(restoredSession.values['audioConsentCommunityPlayback'], isTrue);
       expect(restoredSession.values['audioConsentResearch'], isFalse);
       expect(restoredSession.values['audioConsentModelTraining'], isTrue);
