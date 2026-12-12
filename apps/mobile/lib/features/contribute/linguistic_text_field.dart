@@ -16,6 +16,7 @@ class LinguisticTextField extends StatefulWidget {
     this.maxLines = 1,
     this.textCapitalization = TextCapitalization.none,
     this.onChanged,
+    this.enabled = true,
     super.key,
   });
 
@@ -27,6 +28,7 @@ class LinguisticTextField extends StatefulWidget {
   final int maxLines;
   final TextCapitalization textCapitalization;
   final ValueChanged<String>? onChanged;
+  final bool enabled;
 
   @override
   State<LinguisticTextField> createState() => _LinguisticTextFieldState();
@@ -109,6 +111,7 @@ class _LinguisticTextFieldState extends State<LinguisticTextField> {
       TextField(
         controller: widget.controller,
         focusNode: _focusNode,
+        enabled: widget.enabled,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         textCapitalization: widget.textCapitalization,
