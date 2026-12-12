@@ -249,6 +249,14 @@ func (r *Repository) ListPublicOralTraditionRecords(ctx context.Context, languag
 		SELECT `+oralTraditionColumns+`
 		FROM oral_tradition_records otr
 		JOIN speaker_profiles sp ON sp.id = otr.speaker_id
+		JOIN LATERAL (
+			SELECT sc.status
+			FROM speaker_consents sc
+			WHERE sc.speaker_id = otr.speaker_id
+				AND sc.purpose = 'public_distribution'
+			ORDER BY sc.created_at DESC, sc.id DESC
+			LIMIT 1
+		) distribution_consent ON distribution_consent.status = 'granted'
 		WHERE otr.publication_status = 'published' AND otr.visibility = 'public'
 	`
 	args := []any{}
