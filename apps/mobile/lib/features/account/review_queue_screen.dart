@@ -1,0 +1,305 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../core/api/media_asset_api.dart';
+import '../../core/api/oral_tradition_api.dart';
+import '../../core/api/review_api.dart';
+import '../../core/auth/auth_session_controller.dart';
+
+class ReviewQueueScreen extends StatefulWidget {
+  const ReviewQueueScreen({required this.authSession, super.key});
+  final AuthSessionController authSession;
+
+  @override
+  State<ReviewQueueScreen> createState() => _ReviewQueueScreenState();
+}
+
+class _ReviewQueueScreenState extends State<ReviewQueueScreen>
+    with SingleTickerProviderStateMixin {
+  late final ReviewApi _api;
+  late final TabController _tabs;
+  List<OralTraditionRecord> _oral = [];
+  List<MediaAssetRecord> _images = [];
+  bool _loading = true;
+  String? _error;
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = ReviewApi(accessToken: widget.authSession.requireAccessToken);
+    _tabs = TabController(length: 2, vsync: this);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _api.close();
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await Future.wait([_api.oralQueue(), _api.imageQueue()]);
+      if (!mounted) return;
+      setState(() {
+        _oral = result[0] as List<OralTraditionRecord>;
+        _images = result[1] as List<MediaAssetRecord>;
+        _loading = false;
+      });
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<String?> _reviewNote(String title, String action) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('$action : $title'),
+        content: TextField(
+          controller: controller,
+          maxLength: 2000,
+          minLines: 2,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'Note de modération (facultative)',
+            alignLabelWithHint: true,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<void> _decideOral(OralTraditionRecord record, bool approve) async {
+    final note = await _reviewNote(record.title, approve ? 'Valider' : 'Refuser');
+    if (note == null) return;
+    setState(() => _busyId = record.id);
+    try {
+      await _api.decideOral(record.id, approve: approve, note: note);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(approve ? 'Contenu validé.' : 'Contenu refusé.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _decideImage(MediaAssetRecord asset, bool approve) async {
+    final note = await _reviewNote('Image ${asset.id}', approve ? 'Valider' : 'Refuser');
+    if (note == null) return;
+    setState(() => _busyId = asset.id);
+    try {
+      await _api.decideImage(asset.id, approve: approve, note: note);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(approve ? 'Image validée.' : 'Image refusée.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Widget _oralCard(OralTraditionRecord record) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(record.title, style: const TextStyle(fontWeight: FontWeight.w600))),
+                Text(record.recordType == 'song' ? 'Chant' : 'Proverbe'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SelectableText(record.originalText),
+            if ((record.translationText ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(record.translationText!),
+            ],
+            if ((record.contextNote ?? '').isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(record.contextNote!, style: Theme.of(context).textTheme.bodySmall),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(record.languageCode, style: Theme.of(context).textTheme.labelSmall),
+                const Spacer(),
+                Text(record.speakerName ?? 'Attribution anonyme', style: Theme.of(context).textTheme.labelSmall),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busyId == null ? () => _decideOral(record, false) : null,
+                    child: const Text('Refuser'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busyId == null ? () => _decideOral(record, true) : null,
+                    child: const Text('Valider'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _imageCard(MediaAssetRecord asset) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Image · ${asset.mimeType}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Text('${(asset.fileSizeBytes / 1024).round()} Ko · ${asset.status}'),
+            const SizedBox(height: 10),
+            FutureBuilder<Uri>(
+              future: _api.reviewImageUrl(asset.id),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const SizedBox(height: 100, child: Center(child: CircularProgressIndicator()));
+                }
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    snapshot.data.toString(),
+                    width: double.infinity,
+                    height: 220,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text('Aperçu indisponible.'),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busyId == null ? () => _decideImage(asset, false) : null,
+                    child: const Text('Refuser'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busyId == null ? () => _decideImage(asset, true) : null,
+                    child: const Text('Valider'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _queue(List<Widget> children, String emptyLabel) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: children.isEmpty
+            ? [
+                const SizedBox(height: 90),
+                const Icon(Icons.verified_outlined, size: 42),
+                const SizedBox(height: 12),
+                Center(child: Text(emptyLabel)),
+              ]
+            : children,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Espace de modération'),
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Proverbes et chants'),
+            Tab(text: 'Images'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.lock_outline, size: 42),
+                        const SizedBox(height: 12),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+                      ],
+                    ),
+                  ),
+                )
+              : TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _queue(_oral.map(_oralCard).toList(), 'Aucun contenu oral à vérifier.'),
+                    _queue(_images.map(_imageCard).toList(), 'Aucune image à modérer.'),
+                  ],
+                ),
+    );
+  }
+}
