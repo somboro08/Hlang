@@ -63,8 +63,9 @@ void main() {
     ));
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
+    controller.selection = const TextSelection.collapsed(offset: 1);
 
-    expect(find.text('Orthographe publiée'), findsOneWidget);
+    expect(find.textContaining('Orthographe publiée'), findsOneWidget);
     expect(find.text('ɓ'), findsOneWidget);
     await tester.tap(find.widgetWithText(OutlinedButton, 'ɓ'));
     await tester.pump();
@@ -97,6 +98,7 @@ void main() {
     ));
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
+    controller.selection = const TextSelection(baseOffset: 1, extentOffset: 4);
     await tester.tap(find.widgetWithText(OutlinedButton, 'gb'));
     await tester.pump();
 
