@@ -4,6 +4,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/contribution/contribution_sync_service.dart';
+import '../../core/api/learning_api.dart';
+import '../../core/api/learning_repository.dart';
+import 'linguistic_text_field.dart';
 
 class AudioAlignmentScreen extends StatefulWidget {
   const AudioAlignmentScreen({
@@ -23,6 +26,7 @@ class AudioAlignmentScreen extends StatefulWidget {
 
 class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
   final ContributionSyncService _sync = ContributionSyncService();
+  late final LearningRepository _learningRepository;
   final AudioPlayer _player = AudioPlayer();
   final List<Map<String, dynamic>> _segments = [];
   StreamSubscription<Duration>? _positionSubscription;
@@ -37,6 +41,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
   @override
   void initState() {
     super.initState();
+    _learningRepository = LearningRepository(api: LearningApi());
     _positionSubscription = _player.onPositionChanged.listen((position) {
       if (mounted) setState(() => _positionMs = position.inMilliseconds);
     });
@@ -48,6 +53,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
     unawaited(_positionSubscription?.cancel());
     unawaited(_player.dispose());
     unawaited(_sync.close());
+    _learningRepository.close();
     super.dispose();
   }
 
@@ -108,16 +114,35 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
         title: Text('Texte du segment ${_format(start)} – ${_format(end)}'),
         content: Form(
           key: formKey,
-          child: TextFormField(
-            controller: controller,
-            autofocus: true,
-            maxLength: 1000,
-            minLines: 2,
-            maxLines: 5,
-            decoration: const InputDecoration(labelText: 'Texte prononcé'),
+          child: FormField<String>(
             validator: (value) => (value?.trim().isEmpty ?? true)
                 ? 'Saisis le texte entendu.'
                 : null,
+            builder: (field) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinguisticTextField(
+                  controller: controller,
+                  languageCode: widget.languageCode,
+                  repository: _learningRepository,
+                  minLines: 2,
+                  maxLines: 5,
+                  hintText: 'Texte prononcé',
+                  onChanged: field.didChange,
+                ),
+                if (field.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12, top: 6),
+                    child: Text(
+                      field.errorText!,
+                      style: TextStyle(
+                        color: Theme.of(dialogContext).colorScheme.error,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         actions: [
