@@ -114,7 +114,7 @@ func (c *authAdminClient) DeleteUser(ctx context.Context, userID string) error {
 }
 
 // Run polls confirmed deletion requests. It is safe to run on multiple API
-// instances: jobs are claimed with row locks and a five-minute processing lease.
+// instances: jobs are claimed with row locks and a fifteen-minute processing lease.
 func (w *DeletionWorker) Run(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
@@ -164,7 +164,7 @@ func (w *DeletionWorker) claimNext(ctx context.Context) (*deletionJob, error) {
 			AND pr.status = 'processing'
 			AND (
 				pr.processing_started_at IS NULL
-				OR pr.processing_started_at < now() - interval '5 minutes'
+				OR pr.processing_started_at < now() - interval '15 minutes'
 			)
 		ORDER BY pr.requested_at, pr.id
 		FOR UPDATE OF pr SKIP LOCKED
@@ -312,7 +312,16 @@ func (w *DeletionWorker) eraseApplicationData(ctx context.Context, accountID str
 			WHERE contributor_id = $1::uuid OR reviewed_by = $1::uuid`,
 		`UPDATE oral_tradition_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
 		`UPDATE media_asset_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
-		`DELETE FROM contribution_events WHERE actor_id = $1::uuid`,
+		`DELETE FROM contribution_events
+			WHERE actor_id = $1::uuid
+				OR (entity_type = 'audio' AND entity_id IN (
+					SELECT id FROM audio_contributions
+					WHERE contributor_id = $1::uuid
+						OR speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
+				))
+				OR (entity_type = 'translation' AND entity_id IN (
+					SELECT id FROM translations WHERE contributor_id = $1::uuid
+				))`,
 		`DELETE FROM speaker_profiles WHERE user_id = $1::uuid`,
 		`UPDATE user_accounts SET status = 'deleted', updated_at = now() WHERE id = $1::uuid`,
 	}
