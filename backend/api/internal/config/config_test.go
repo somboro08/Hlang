@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("APP_ENV", "")
 	cfg, err := Load()
 	if err != nil { t.Fatal(err) }
-	if cfg.Port != "8080" || cfg.Environment != "development" { t.Fatalf("unexpected defaults: %+v", cfg) }
+	if cfg.Port != "8080" || cfg.Environment != "development" || cfg.AudioBucket != "hlang-audio" { t.Fatalf("unexpected defaults: %+v", cfg) }
 }
 
 func TestLoadRequiresSupabaseStorageCredentialsTogether(t *testing.T) {
