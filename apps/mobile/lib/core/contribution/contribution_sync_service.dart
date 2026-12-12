@@ -305,6 +305,107 @@ class ContributionSyncService {
     }
   }
 
+  Future<String> getMyAudioPlaybackUrl(String audioId) async {
+    final uri = _baseUri.resolve(
+      '/v1/me/audio/${Uri.encodeComponent(audioId)}/playback',
+    );
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: await _authHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const ContributionSyncException('La préparation de l’écoute a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de préparer l’écoute de cet enregistrement.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        'L’enregistrement n’est pas disponible pour la lecture (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final value = decoded['audio_url'];
+      final uri = value is String ? Uri.tryParse(value) : null;
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        throw const FormatException('Unsafe playback URL');
+      }
+      return value as String;
+    } on Object {
+      throw const ContributionSyncException('Adresse de lecture audio invalide.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listAudioSegments(String audioId) async {
+    final uri = _baseUri.resolve(
+      '/v1/me/audio/${Uri.encodeComponent(audioId)}/segments',
+    );
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: await _authHeaders())
+          .timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const ContributionSyncException('Le chargement de la transcription a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de charger les segments audio.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        'Les segments audio ne sont pas disponibles (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final values = decoded['segments'];
+      if (values is! List) throw const FormatException('Missing segments');
+      return values.map((value) => Map<String, dynamic>.from(value as Map)).toList();
+    } on Object {
+      throw const ContributionSyncException('Réponse des segments audio invalide.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> replaceAudioSegments({
+    required String audioId,
+    required List<Map<String, dynamic>> segments,
+  }) async {
+    if (segments.isEmpty || segments.length > 300) {
+      throw const ContributionSyncException('Ajoute entre 1 et 300 segments.');
+    }
+    final uri = _baseUri.resolve(
+      '/v1/me/audio/${Uri.encodeComponent(audioId)}/segments',
+    );
+    late final http.Response response;
+    try {
+      response = await _client.put(
+        uri,
+        headers: await _authHeaders(),
+        body: jsonEncode({'segments': segments}),
+      ).timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const ContributionSyncException('La sauvegarde de l’alignement a expiré.');
+    } on Exception {
+      throw const ContributionSyncException('Impossible de sauvegarder l’alignement audio.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        response.statusCode == 404
+            ? 'Cet enregistrement ne t’appartient pas ou ne peut pas encore être aligné.'
+            : 'Le serveur a refusé l’alignement (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      final values = decoded['segments'];
+      if (values is! List) throw const FormatException('Missing segments');
+      return values.map((value) => Map<String, dynamic>.from(value as Map)).toList();
+    } on Object {
+      throw const ContributionSyncException('Réponse de sauvegarde d’alignement invalide.');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> listMyContributions({int limit = 30}) async {
     if (limit < 1 || limit > 100) {
       throw const ContributionSyncException('Limite d’historique invalide.');
