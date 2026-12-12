@@ -252,7 +252,7 @@ func (r *Router) decideMediaAsset(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(req, 8*time.Second)
 	defer cancel()
-	err = r.consents.DecideMediaAsset(ctx, profileResult.ID, assetID, strings.TrimSpace(body.Decision))
+	err = r.consents.DecideMediaAsset(ctx, profileResult.ID, assetID, strings.TrimSpace(body.Decision), body.Note)
 	switch {
 	case errors.Is(err, contribution.ErrInvalidMediaAsset):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_media_asset_decision"})
