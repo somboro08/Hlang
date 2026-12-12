@@ -33,6 +33,7 @@ func TestScanUnitDecodesPublishedSections(t *testing.T) {
 		1,
 		2,
 		publishedAt,
+		"published",
 	}}
 	unit, err := scanUnit(row)
 	if err != nil { t.Fatal(err) }
