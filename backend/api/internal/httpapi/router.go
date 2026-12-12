@@ -24,7 +24,6 @@ type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
 	ObjectExists(context.Context, string) (bool, error)
 	VerifyObject(context.Context, string, int64, string) (bool, error)
-	CreateSignedDownload(context.Context, string, int) (string, error)
 }
 
 type Dependencies struct {
@@ -378,6 +377,13 @@ func (r *Router) getReviewAudioURL(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_not_configured"})
 		return
 	}
+	downloadStorage, ok := r.audioStorage.(interface {
+		CreateSignedDownload(context.Context, string, int) (string, error)
+	})
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_playback_not_configured"})
+		return
+	}
 	taskID := strings.TrimSpace(req.PathValue("id"))
 	if !validUUID(taskID) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_review_task_id_required"})
@@ -428,7 +434,7 @@ func (r *Router) getReviewAudioURL(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	const expiresInSeconds = 300
-	signedURL, err := r.audioStorage.CreateSignedDownload(ctx, objectKey, expiresInSeconds)
+	signedURL, err := downloadStorage.CreateSignedDownload(ctx, objectKey, expiresInSeconds)
 	if err != nil {
 		r.logger.Error("create signed review audio URL failed", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_prepare_audio_playback"})
