@@ -377,6 +377,10 @@ func (r *Router) submitAudio(w http.ResponseWriter, req *http.Request) {
 			r.logger.Error("orphaned audio object cleanup failed", "error", cleanupErr, "object_key", objectKey)
 		}
 		cleanupCancel()
+		if errors.Is(err, contribution.ErrAudioConsentRequired) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error":"community_playback_consent_required"})
+			return
+		}
 		if errors.Is(err, contribution.ErrAudioTargetUnavailable) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_target_not_found"})
 			return
