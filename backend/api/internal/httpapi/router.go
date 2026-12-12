@@ -317,8 +317,8 @@ func (r *Router) submitAudio(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload"})
 		return
 	}
-	defer file.Close()
 	if req.MultipartForm != nil { defer req.MultipartForm.RemoveAll() }
+	defer file.Close()
 	if filepath.Ext(strings.ToLower(header.Filename)) != ".wav" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"wav_file_required"})
 		return
