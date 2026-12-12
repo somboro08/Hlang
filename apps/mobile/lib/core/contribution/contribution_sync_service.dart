@@ -250,6 +250,61 @@ class ContributionSyncService {
     }
   }
 
+  Future<Map<String, dynamic>> submitLexicalContribution({
+    required String requestId,
+    required String sourceLanguageCode,
+    required String targetLanguageCode,
+    required String sourceText,
+    required String targetText,
+    String contextNote = '',
+    String exampleSource = '',
+    String exampleTarget = '',
+  }) async {
+    if (sourceText.trim().isEmpty || sourceText.trim().length > 1000 ||
+        targetText.trim().isEmpty || targetText.trim().length > 1000 ||
+        contextNote.trim().length > 1000 ||
+        exampleSource.trim().length > 1000 || exampleTarget.trim().length > 1000 ||
+        (exampleSource.trim().isEmpty != exampleTarget.trim().isEmpty)) {
+      throw const ContributionSyncException('Vérifie les champs obligatoires et les deux phrases d’exemple.');
+    }
+    final uri = _baseUri.resolve('/v1/contributions/lexical');
+    late final http.Response response;
+    try {
+      response = await _client.post(
+        uri,
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          'request_id': requestId,
+          'source_language_code': sourceLanguageCode,
+          'target_language_code': targetLanguageCode,
+          'source_text': sourceText.trim(),
+          'target_text': targetText.trim(),
+          'context_note': contextNote.trim(),
+          'example_source': exampleSource.trim(),
+          'example_target': exampleTarget.trim(),
+        }),
+      ).timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const ContributionSyncException('La soumission a expiré. Réessaie : le même identifiant évitera un doublon.');
+    } on Exception {
+      throw const ContributionSyncException('Connexion impossible. Ton brouillon reste disponible pour réessayer.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = switch (response.statusCode) {
+        401 => 'Reconnecte-toi pour envoyer ta contribution.',
+        403 => 'Ton compte ne peut pas encore contribuer.',
+        400 => 'Certaines informations sont invalides ou la langue n’est pas disponible.',
+        _ => 'Le serveur n’a pas accepté la contribution (HTTP ${response.statusCode}).',
+      };
+      throw ContributionSyncException(message, statusCode: response.statusCode);
+    }
+    try {
+      return Map<String, dynamic>.from(jsonDecode(utf8.decode(response.bodyBytes)) as Map);
+    } on Object {
+      throw const ContributionSyncException('Réponse de soumission invalide. Réessaie avec le même brouillon.');
+    }
+  }
+
   Future<List<Map<String, dynamic>>> listReviewTasks({int limit = 30}) async {
     if (limit < 1 || limit > 50) {
       throw const ContributionSyncException('Limite de vérification invalide.');
