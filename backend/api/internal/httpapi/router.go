@@ -24,6 +24,7 @@ type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
 	ObjectExists(context.Context, string) (bool, error)
 	VerifyObject(context.Context, string, int64, string) (bool, error)
+	CreateSignedDownload(context.Context, string, int) (string, error)
 }
 
 type Dependencies struct {
@@ -63,6 +64,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
+		mux.Handle("GET /v1/reviews/{id}/audio", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getReviewAudioURL)))
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
 		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
@@ -366,6 +368,76 @@ func (r *Router) listReviewTasks(w http.ResponseWriter, req *http.Request) {
 	tasks, err := r.consents.ListReviewTasks(ctx, profileResult.ID, limit)
 	if err != nil { r.logger.Error("list review tasks failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_review_queue"}); return }
 	writeJSON(w, http.StatusOK, map[string]any{"tasks":tasks})
+}
+
+// getReviewAudioURL grants access only to a reviewer who is not the author
+// and only while the speaker's latest community-playback consent is granted.
+// The private Storage URL expires after five minutes and is never persisted.
+func (r *Router) getReviewAudioURL(w http.ResponseWriter, req *http.Request) {
+	if r.audioStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_not_configured"})
+		return
+	}
+	taskID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(taskID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_review_task_id_required"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 8*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve reviewer profile for audio playback failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_authorize_audio_playback"})
+		return
+	}
+	var objectKey string
+	err = r.db.QueryRow(ctx, `
+		SELECT ac.object_key
+		FROM review_tasks rt
+		JOIN audio_contributions ac ON ac.id = rt.audio_contribution_id
+		JOIN LATERAL (
+			SELECT sc.status
+			FROM speaker_consents sc
+			WHERE sc.speaker_id = ac.speaker_id
+				AND sc.purpose = 'community_playback'
+			ORDER BY sc.created_at DESC, sc.id DESC
+			LIMIT 1
+		) consent ON consent.status = 'granted'
+		WHERE rt.id = $1::uuid
+			AND rt.contributor_id <> $2::uuid
+			AND rt.status IN ('open', 'in_progress')
+			AND (rt.due_at IS NULL OR rt.due_at > now())
+	`, taskID, profileResult.ID).Scan(&objectKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"review_audio_not_available"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("authorize review audio playback failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_authorize_audio_playback"})
+		return
+	}
+	const expiresInSeconds = 300
+	signedURL, err := r.audioStorage.CreateSignedDownload(ctx, objectKey, expiresInSeconds)
+	if err != nil {
+		r.logger.Error("create signed review audio URL failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_prepare_audio_playback"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"audio_url":signedURL,
+		"expires_in_seconds":expiresInSeconds,
+	})
 }
 
 func (r *Router) submitReviewVote(w http.ResponseWriter, req *http.Request) {
