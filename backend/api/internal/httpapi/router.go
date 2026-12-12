@@ -67,6 +67,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("GET /v1/reviews/{id}/audio", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getReviewAudioURL)))
 		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
 		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
+		mux.Handle("POST /v1/contributions/lexical", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitLexicalContribution)))
 		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
 		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
 	}
@@ -592,6 +593,79 @@ func (r *Router) submitReviewVote(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_review_vote"})
 	default:
 		writeJSON(w, http.StatusOK, result)
+	}
+}
+
+
+type lexicalContributionRequest struct {
+	RequestID string `json:"request_id"`
+	SourceLanguageCode string `json:"source_language_code"`
+	TargetLanguageCode string `json:"target_language_code"`
+	SourceText string `json:"source_text"`
+	TargetText string `json:"target_text"`
+	ContextNote string `json:"context_note"`
+	ExampleSource string `json:"example_source"`
+	ExampleTarget string `json:"example_target"`
+}
+
+func (r *Router) submitLexicalContribution(w http.ResponseWriter, req *http.Request) {
+	req.Body = http.MaxBytesReader(w, req.Body, 8*1024)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body lexicalContributionRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lexical_contribution_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lexical_contribution_payload"})
+		return
+	}
+	if !validUUID(strings.TrimSpace(body.RequestID)) ||
+		!validLanguageCode(strings.TrimSpace(body.SourceLanguageCode)) ||
+		!validLanguageCode(strings.TrimSpace(body.TargetLanguageCode)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lexical_contribution_payload"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 10*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve lexical contributor profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_lexical_contribution"})
+		return
+	}
+	result, err := r.consents.SubmitLexicalContribution(ctx, profileResult.ID, contribution.LexicalContributionInput{
+		RequestID:strings.TrimSpace(body.RequestID),
+		SourceLanguageCode:strings.TrimSpace(body.SourceLanguageCode),
+		TargetLanguageCode:strings.TrimSpace(body.TargetLanguageCode),
+		SourceText:body.SourceText, TargetText:body.TargetText,
+		ContextNote:body.ContextNote, ExampleSource:body.ExampleSource, ExampleTarget:body.ExampleTarget,
+	})
+	switch {
+	case errors.Is(err, contribution.ErrInvalidLexicalContribution):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lexical_contribution_payload"})
+	case errors.Is(err, contribution.ErrSourceLanguageUnavailable):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"source_language_unavailable"})
+	case errors.Is(err, contribution.ErrLanguageUnavailable):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"target_language_unavailable"})
+	case err != nil:
+		r.logger.Error("submit lexical contribution failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_submit_lexical_contribution"})
+	default:
+		status := http.StatusCreated
+		if result.Reused { status = http.StatusOK }
+		writeJSON(w, status, result)
 	}
 }
 
