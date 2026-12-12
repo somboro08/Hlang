@@ -129,7 +129,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
         ],
       ),
     );
-    if (confirmed == true) await _createRequest('deletion');
+    if (confirmed == true && mounted) await _createRequest('deletion');
   }
 
   Future<void> _createRequest(String type) async {
