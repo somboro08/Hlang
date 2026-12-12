@@ -139,7 +139,7 @@ func (s *Supabase) VerifyObject(ctx context.Context, objectKey string, expectedS
 	if contentType := strings.ToLower(strings.TrimSpace(strings.Split(resp.Header.Get("Content-Type"), ";")[0])); contentType != "" && contentType != "audio/wav" && contentType != "application/octet-stream" {
 		return false, nil
 	}
-	if expectedSize < 44 || expectedSize > 20*1024*1024 {
+	if expectedSize < 44 || expectedSize > 12*1024*1024 {
 		return false, nil
 	}
 	header := make([]byte, 44)
