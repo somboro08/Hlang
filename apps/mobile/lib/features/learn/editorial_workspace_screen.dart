@@ -186,7 +186,7 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
       final result = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
+          builder: (dialogContext, setDialogState) => AlertDialog(
             title: const Text('Modifier le brouillon'),
             content: SizedBox(
               width: 480,
@@ -206,7 +206,9 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
                       TextFormField(
                         controller: slug,
                         decoration: const InputDecoration(labelText: 'Slug'),
-                        validator: (v) => RegExp(r'^[a-z0-9-]{2,80}
+                        validator: (v) {
+                          final value = v?.trim() ?? '';
+                          return RegExp('^[a-z0-9-]{2,80}
     setState(() => _busyId = id);
     try {
       await _api.submit(id);
@@ -428,7 +430,8 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     ),
   );
 }
-).hasMatch(v?.trim() ?? '') ? null : 'Utilise a-z, 0-9 et des tirets.',
+).hasMatch(value) ? null : 'Utilise a-z, 0-9 et des tirets.';
+                        },
                       ),
                       TextFormField(controller: summary, maxLength: 500, decoration: const InputDecoration(labelText: 'Résumé')),
                       DropdownButtonFormField<String>(
@@ -492,7 +495,10 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
-              FilledButton(onPressed: () { if (formKey.currentState?.validate() ?? false) Navigator.pop(dialogContext, true); }, child: const Text('Enregistrer')),
+              FilledButton(
+                onPressed: () { if (formKey.currentState?.validate() ?? false) Navigator.pop(dialogContext, true); },
+                child: const Text('Enregistrer'),
+              ),
             ],
           ),
         ),
@@ -517,8 +523,8 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
     } finally {
       if (mounted) setState(() => _busyId = null);
       language.dispose(); slug.dispose(); title.dispose(); summary.dispose();
-      for (final c in sectionTitles) { c.dispose(); }
-      for (final c in sectionBodies) { c.dispose(); }
+      for (final controller in sectionTitles) { controller.dispose(); }
+      for (final controller in sectionBodies) { controller.dispose(); }
     }
   }
 
