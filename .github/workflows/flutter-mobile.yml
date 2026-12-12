@@ -49,10 +49,20 @@ jobs:
       - name: Cache Gradle dependencies
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: gradle/actions/setup-gradle@v4
-      - name: Build Android debug APK
+      - name: Verify Supabase mobile configuration
+        if: github.event_name != 'pull_request'
         env:
           HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
-        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
+        run: |
+          if [ -z "${HLANG_SUPABASE_PUBLISHABLE_KEY//[[:space:]]/}" ]; then
+            echo "::error::Missing GitHub Actions secret HLANG_SUPABASE_PUBLISHABLE_KEY. Add the Supabase publishable key in repository Settings > Secrets and variables > Actions, then rerun this workflow."
+            exit 1
+          fi
+          echo "Supabase publishable key is configured (value hidden)."
+      - name: Build Android debug APK
+        if: github.event_name != 'pull_request' && hashFiles('apps/mobile/android/settings.gradle.kts') != ''
+        env:
+          HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           # Keep the Flutter command on one shell line: a malformed continuation
           # can make Dart interpret a literal backslash as an input file.
@@ -69,7 +79,7 @@ jobs:
           echo "Android APK build failed after 3 attempts."
           exit 1
       - name: Upload Android debug APK
-        if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
+        if: github.event_name != 'pull_request' && hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: actions/upload-artifact@v4
         with:
           name: hlang-android-debug
@@ -94,7 +104,7 @@ jobs:
         if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         run: flutter pub get
       - name: Build iOS without code signing
-        if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
+        if: github.event_name != 'pull_request' && hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         env:
           HLANG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.HLANG_SUPABASE_PUBLISHABLE_KEY }}
         run: |
