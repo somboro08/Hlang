@@ -42,7 +42,8 @@ type ReviewOutcome struct {
 
 func validReviewDecision(decision, comment string) bool {
 	return (decision == "approve" || decision == "reject" || decision == "needs_revision") &&
-		len(strings.TrimSpace(comment)) <= 1000
+		len(strings.TrimSpace(comment)) <= 1000 &&
+		(decision != "needs_revision" || strings.TrimSpace(comment) != "")
 }
 
 func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, limit int) ([]ReviewTask, error) {
