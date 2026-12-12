@@ -33,6 +33,10 @@ DraftSession _createContributionDraft(DraftRepository repository) => DraftSessio
         'audioConsentPublicDistribution': DraftFieldDefinition(id: 'audioConsentPublicDistribution'),
         'audioConsentVersion': DraftFieldDefinition(id: 'audioConsentVersion'),
         'audioConsentUpdatedAt': DraftFieldDefinition(id: 'audioConsentUpdatedAt'),
+        'audioConsentSyncQueue': DraftFieldDefinition(id: 'audioConsentSyncQueue'),
+        'audioUploadId': DraftFieldDefinition(id: 'audioUploadId'),
+        'audioUploadState': DraftFieldDefinition(id: 'audioUploadState'),
+        'audioContributionId': DraftFieldDefinition(id: 'audioContributionId'),
       },
     );
 
