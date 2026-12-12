@@ -70,6 +70,11 @@ func NewRouter(deps Dependencies) http.Handler {
 	if r.verifier != nil && r.profiles != nil {
 		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
 		mux.Handle("PATCH /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMe)))
+		mux.Handle("GET /v1/editorial/units", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialUnits))))
+		mux.Handle("POST /v1/editorial/units", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.createEditorialUnit))))
+		mux.Handle("PUT /v1/editorial/units/{id}", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.updateEditorialUnit))))
+		mux.Handle("POST /v1/editorial/units/{id}/submit", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.submitEditorialUnit))))
+		mux.Handle("POST /v1/editorial/units/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
 		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
 		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
 		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
