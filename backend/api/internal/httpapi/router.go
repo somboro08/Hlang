@@ -80,6 +80,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/editorial/units/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
 		mux.Handle("GET /v1/editorial/units/{id}/reviews", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
 		mux.Handle("GET /v1/me/export", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.exportMyData)))
+		mux.Handle("GET /v1/me/speaker-profile", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getOrCreateMySpeakerProfile)))
 		mux.Handle("GET /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyOralTraditions)))
 		mux.Handle("POST /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyOralTradition)))
 		mux.Handle("POST /v1/me/oral-traditions/{id}/submit", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitMyOralTradition)))
