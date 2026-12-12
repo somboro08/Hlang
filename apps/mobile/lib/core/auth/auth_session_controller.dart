@@ -171,6 +171,25 @@ class AuthSessionController extends ChangeNotifier {
     }
   }
 
+  Future<bool> reauthenticateWithPassword({required String password}) async {
+    _busy = true;
+    _message = null;
+    _notifyListeners();
+    try {
+      await _authApi.reauthenticateWithPassword(password: password);
+      return true;
+    } on SupabaseAuthException catch (error) {
+      _message = error.message;
+      return false;
+    } on Exception {
+      _message = 'La vérification du mot de passe a échoué.';
+      return false;
+    } finally {
+      _busy = false;
+      _notifyListeners();
+    }
+  }
+
   Future<void> updateProfile({
     required String displayName,
     required String bio,
