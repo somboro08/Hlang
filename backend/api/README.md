@@ -9,6 +9,10 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `GET /v1/meta`: API identity/version and whether authentication is enabled.
 - `GET /v1/languages`: active languages from PostgreSQL.
 - `GET /v1/categories?language_code=bba`: active categories applicable to the requested language, including global categories.
+- `GET /v1/learning/units?language_code=bba&type=grammar&level=beginner`: list published learning units for a language, optionally filtered by type (`alphabet`, `orthography`, `grammar`, `vocabulary`, `exercise`) and level (`beginner`, `intermediate`, `advanced`).
+- `GET /v1/learning/units/{slug}?language_code=bba`: return one published, versioned learning unit and its structured sections.
+- `GET /v1/learning/reference?language_code=bba`: return the published orthography, graphemes and spelling rules. Draft and under-review content is never exposed.
+
 - `GET /v1/items?language_code=fr&q=eau&limit=50`: legacy bounded public corpus list. `language_code` is required; `limit` is between 1 and 100.
 - `GET /v1/items/page?language_code=bba&q=eau&category_id=<uuid>&type=proverb&limit=30&cursor=<opaque>`: public corpus search with server-side text, category and item-type filters. Uses stable keyset pagination (`created_at`, `id`) and returns `items`, `has_more` and an opaque `next_cursor`. Omit unused filters; page size is 1–100. Invalid cursors and category IDs are rejected.
 - `GET /v1/items/{id}`: public entry with meanings, accepted translations and examples.
@@ -76,7 +80,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`010` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` enforces one speaker profile per authenticated Hlang account. Migration `007_audio_upload_pipeline.sql` adds the idempotent audio-upload metadata. Migration `008_pin_trigger_search_paths.sql` hardens trigger-function search paths. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`011` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` enforces one speaker profile per authenticated Hlang account. Migration `007_audio_upload_pipeline.sql` adds the idempotent audio-upload metadata. Migration `008_pin_trigger_search_paths.sql` hardens trigger-function search paths. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
