@@ -22,7 +22,7 @@ import (
 
 type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
-	ObjectExists(context.Context, string) (bool, error)
+	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
 
 type Dependencies struct {
@@ -203,24 +203,24 @@ func (r *Router) completeAudioUpload(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
 		return
 	}
-	objectKey, err := r.consents.AudioObjectKey(ctx, profileResult.ID, uploadID)
+	metadata, err := r.consents.AudioObjectMetadata(ctx, profileResult.ID, uploadID)
 	if errors.Is(err, contribution.ErrAudioUploadNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_upload_not_found"})
 		return
 	}
 	if err != nil {
-		r.logger.Error("resolve audio object key failed", "error", err)
+		r.logger.Error("resolve audio object metadata failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
 		return
 	}
-	exists, err := r.audioStorage.ObjectExists(ctx, objectKey)
+	exists, err := r.audioStorage.VerifyObject(ctx, metadata.ObjectKey, metadata.FileSizeBytes, metadata.ChecksumSHA256)
 	if err != nil {
 		r.logger.Error("verify uploaded audio object failed", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_verify_audio_object"})
 		return
 	}
 	if !exists {
-		writeJSON(w, http.StatusConflict, map[string]string{"error":"audio_object_not_uploaded"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"audio_object_missing_or_integrity_mismatch"})
 		return
 	}
 	result, err := r.consents.CompleteAudioUpload(ctx, profileResult.ID, uploadID)
