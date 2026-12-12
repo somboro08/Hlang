@@ -77,6 +77,18 @@ class PrivacyApi {
     return PrivacyRequestRecord.fromJson(payload);
   }
 
+  Future<PrivacyRequestRecord> confirmDeletion(String requestId) async {
+    if (requestId.length != 36) {
+      throw const PrivacyApiException('Identifiant de demande invalide.');
+    }
+    final payload = await _request(
+      'POST',
+      '/v1/me/privacy-requests/$requestId/confirm-deletion',
+      body: {'confirmation': 'SUPPRIMER'},
+    );
+    return PrivacyRequestRecord.fromJson(payload);
+  }
+
   Future<Map<String, dynamic>> exportMyData() =>
       _request('GET', '/v1/me/export');
 
@@ -105,6 +117,12 @@ class PrivacyApi {
     }
     if (response.statusCode == 409) {
       throw const PrivacyApiException('Une demande de ce type est déjà en cours.', statusCode: 409);
+    }
+    if (response.statusCode == 428) {
+      throw const PrivacyApiException(
+        'Reconnecte-toi avec ton mot de passe pour confirmer cette suppression.',
+        statusCode: 428,
+      );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw PrivacyApiException(

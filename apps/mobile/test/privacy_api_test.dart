@@ -74,6 +74,33 @@ void main() {
     api.close();
   });
 
+  test('confirms deletion only through the dedicated endpoint', () async {
+    const requestId = '550e8400-e29b-41d4-a716-446655440000';
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'fresh-token',
+      client: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/v1/me/privacy-requests/$requestId/confirm-deletion');
+        expect(request.headers['authorization'], 'Bearer fresh-token');
+        expect(jsonDecode(request.body), {'confirmation': 'SUPPRIMER'});
+        return http.Response(
+          jsonEncode({
+            'id': requestId,
+            'request_type': 'deletion',
+            'status': 'processing',
+            'requested_at': '2026-12-13T00:00:00Z',
+          }),
+          202,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final result = await api.confirmDeletion(requestId);
+    expect(result.status, 'processing');
+    api.close();
+  });
+
   test('fetches the authenticated personal data export', () async {
     final api = PrivacyApi(
       baseUrl: 'https://api.hlang.test',

@@ -209,6 +209,35 @@ void main() {
       );
     });
 
+    test('performs a fresh password grant for sensitive account actions', () async {
+      var calls = 0;
+      final api = SupabaseAuthApi(
+        tokenStore: tokenStore,
+        client: MockClient((request) async {
+          calls++;
+          if (calls == 1) {
+            expect(request.method, 'GET');
+            expect(request.url.path, '/auth/v1/user');
+            return http.Response(jsonEncode({'email': 'person@example.com'}), 200);
+          }
+          expect(request.method, 'POST');
+          expect(request.url.path, '/auth/v1/token');
+          expect(request.url.queryParameters['grant_type'], 'password');
+          return http.Response(jsonEncode(session(access: 'fresh-access')), 200);
+        }),
+        projectUrl: 'https://example.supabase.co',
+        publishableKey: 'publishable-test-key',
+      );
+      await tokenStore.save(AuthCredentials(
+        accessToken: 'old-access',
+        refreshToken: 'old-refresh',
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      ));
+      await api.reauthenticateWithPassword(password: 'strong-password');
+      expect(calls, 2);
+      expect((await tokenStore.read())?.accessToken, 'fresh-access');
+    });
+
     test('requests password recovery through the Go API without exposing account existence', () async {
       final api = SupabaseAuthApi(
         tokenStore: tokenStore,

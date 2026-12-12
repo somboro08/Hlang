@@ -110,41 +110,110 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
   }
 
   Future<void> _requestDeletion() async {
+    final passwordController = TextEditingController();
+    final confirmationController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Demander la suppression du compte ?'),
-        content: const Text(
-          'Cette demande sera enregistrée pour traitement. Elle ne supprime pas immédiatement le compte ni les données : une vérification et une procédure de suppression sécurisée restent nécessaires.',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Supprimer définitivement le compte ?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Cette action est irréversible. Ton profil, tes fichiers audio et images personnels, tes votes et tes contributions non conservées dans le corpus seront supprimés. Les entrées lexicales et unités pédagogiques conservées pour le corpus resteront sans attribution personnelle. Un identifiant technique pseudonymisé, sans e-mail ni profil, sera conservé pour bloquer les anciens jetons de session.',
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordController,
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.password],
+                  onChanged: (_) => setDialogState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Mot de passe actuel',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: confirmationController,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Tape SUPPRIMER pour confirmer',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: passwordController.text.isNotEmpty &&
+                      confirmationController.text.trim() == 'SUPPRIMER'
+                  ? () => Navigator.pop(dialogContext, true)
+                  : null,
+              child: const Text('Supprimer mon compte'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Envoyer la demande'),
-          ),
-        ],
       ),
     );
-    if (confirmed == true && mounted) await _createRequest('deletion');
-  }
 
-  Future<void> _createRequest(String type) async {
-    setState(() => _busyType = type);
+    if (confirmed != true || !mounted) {
+      passwordController.dispose();
+      confirmationController.dispose();
+      return;
+    }
+
+    setState(() => _busyType = 'deletion');
     try {
-      await _api.createRequest(type);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(type == 'export'
-              ? 'Demande d’export enregistrée.'
-              : 'Demande de suppression enregistrée pour traitement.'),
-        ),
+      final reauthenticated = await widget.authSession.reauthenticateWithPassword(
+        password: passwordController.text,
       );
-      await _load();
+      if (!reauthenticated) {
+        throw PrivacyApiException(
+          widget.authSession.message ?? 'Le mot de passe n’a pas pu être vérifié.',
+        );
+      }
+      final currentRequests = await _api.listRequests();
+      PrivacyRequestRecord? deletionRequest;
+      for (final request in currentRequests) {
+        if (request.requestType == 'deletion' && request.status == 'requested') {
+          deletionRequest = request;
+          break;
+        }
+      }
+      if (deletionRequest == null) {
+        try {
+          deletionRequest = await _api.createRequest('deletion');
+        } on PrivacyApiException catch (error) {
+          if (error.statusCode != 409) rethrow;
+          final refreshedRequests = await _api.listRequests();
+          for (final request in refreshedRequests) {
+            if (request.requestType == 'deletion' && request.status == 'requested') {
+              deletionRequest = request;
+              break;
+            }
+          }
+          if (deletionRequest == null) rethrow;
+        }
+      }
+      await _api.confirmDeletion(deletionRequest.id);
+      await widget.authSession.signOut();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Demande confirmée. La suppression sécurisée est lancée et ta session est fermée.'),
+          ),
+        );
+      }
     } on Exception catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -152,6 +221,8 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
         );
       }
     } finally {
+      passwordController.dispose();
+      confirmationController.dispose();
       if (mounted) setState(() => _busyType = null);
     }
   }
@@ -164,7 +235,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
 
   String _statusLabel(String status) => switch (status) {
         'requested' => 'Demandée',
-        'processing' => 'En traitement',
+        'processing' => 'Suppression en cours',
         'completed' => 'Terminée',
         'rejected' => 'Refusée',
         'cancelled' => 'Annulée',
@@ -231,7 +302,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
                     OutlinedButton.icon(
                       onPressed: _busyType == null ? _requestDeletion : null,
                       icon: const Icon(Icons.delete_outline),
-                      label: const Text('Demander la suppression du compte'),
+                      label: const Text('Supprimer définitivement mon compte'),
                     ),
                     const SizedBox(height: 26),
                     Text('Historique des demandes', style: theme.textTheme.titleMedium),

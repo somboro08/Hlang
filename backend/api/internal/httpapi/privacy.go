@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hlang/backend/api/internal/auth"
 	"github.com/jackc/pgx/v5"
 
 )
@@ -84,6 +85,17 @@ func (r *Router) createMyPrivacyRequest(w http.ResponseWriter, req *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_privacy_request_type"})
 		return
 	}
+	if body.RequestType == "deletion" {
+		identity, ok := auth.IdentityFromContext(req.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+			return
+		}
+		if !auth.HasRecentAuthentication(identity.AuthTime, time.Now(), 5*time.Minute) {
+			writeJSON(w, http.StatusPreconditionRequired, map[string]string{"error": "recent_reauthentication_required"})
+			return
+		}
+	}
 	profileResult, err := r.authenticatedProfile(req)
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
@@ -113,6 +125,120 @@ func (r *Router) createMyPrivacyRequest(w http.ResponseWriter, req *http.Request
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"id": id, "request_type": body.RequestType, "status": status, "requested_at": requestedAt,
+	})
+}
+
+type accountDeletionConfirmationPayload struct {
+	Confirmation string `json:"confirmation"`
+}
+
+func (r *Router) confirmMyAccountDeletion(w http.ResponseWriter, req *http.Request) {
+	req.Body = http.MaxBytesReader(w, req.Body, 1024)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body accountDeletionConfirmationPayload
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_deletion_confirmation"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_deletion_confirmation"})
+		return
+	}
+	if strings.TrimSpace(body.Confirmation) != "SUPPRIMER" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "deletion_confirmation_phrase_mismatch"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	if !auth.HasRecentAuthentication(identity.AuthTime, time.Now(), 5*time.Minute) {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]string{"error": "recent_reauthentication_required"})
+		return
+	}
+	requestID := strings.TrimSpace(req.PathValue("id"))
+	if !validUUID(requestID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid_privacy_request_id_required"})
+		return
+	}
+	profileResult, err := r.authenticatedProfile(req)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
+	defer cancel()
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		r.logger.Error("begin account deletion confirmation failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	var status string
+	var requestedAt time.Time
+	err = tx.QueryRow(ctx, `
+		UPDATE privacy_requests
+		SET status = 'processing',
+			processing_started_at = NULL,
+			attempt_count = 0,
+			last_error = NULL,
+			completed_at = NULL,
+			completion_note = NULL
+		WHERE id = $1::uuid
+			AND user_id = $2::uuid
+			AND request_type = 'deletion'
+			AND status = 'requested'
+		RETURNING status, requested_at
+	`, requestID, profileResult.ID).Scan(&status, &requestedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `
+			SELECT status, requested_at FROM privacy_requests
+			WHERE id = $1::uuid AND user_id = $2::uuid AND request_type = 'deletion'
+		`, requestID, profileResult.ID).Scan(&status, &requestedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "deletion_request_not_found"})
+			return
+		}
+		if err != nil {
+			r.logger.Error("read existing deletion request failed", "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+			return
+		}
+		if status != "processing" {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "deletion_request_not_confirmable"})
+			return
+		}
+	} else if err != nil {
+		r.logger.Error("confirm account deletion failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	// Block all authenticated API routes immediately. The signed access token
+	// can remain cryptographically valid until expiry, so the API also checks
+	// this account status on every authenticated request.
+	if _, err := tx.Exec(ctx, `
+		UPDATE user_accounts SET status = 'suspended', updated_at = now()
+		WHERE id = $1::uuid AND status = 'active'
+	`, profileResult.ID); err != nil {
+		r.logger.Error("suspend account for deletion failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		r.logger.Error("commit account deletion confirmation failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"id": requestID,
+		"request_type": "deletion",
+		"status": status,
+		"requested_at": requestedAt,
 	})
 }
 

@@ -88,3 +88,45 @@ func TestCreateSignedDownloadRejectsUnsafeExpiry(t *testing.T) {
 		t.Fatal("expiry above ten minutes should be rejected")
 	}
 }
+
+func TestDeleteAudioObjectUsesPrivateBucketAndIsIdempotent(t *testing.T) {
+	var gotMethod, gotPath, gotAuthorization string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuthorization = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client, err := NewSupabase(server.URL, "server-secret", "hlang-audio-private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	if err := client.DeleteAudioObject(context.Background(), "account/upload.wav"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodDelete {
+		t.Fatalf("method = %q, want DELETE", gotMethod)
+	}
+	if gotPath != "/storage/v1/object/hlang-audio-private/account/upload.wav" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAuthorization != "Bearer server-secret" {
+		t.Fatalf("authorization = %q", gotAuthorization)
+	}
+}
+
+func TestDeleteAudioObjectTreatsMissingObjectAsSuccess(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	client, err := NewSupabase(server.URL, "server-secret", "hlang-audio-private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	if err := client.DeleteAudioObject(context.Background(), "account/missing.wav"); err != nil {
+		t.Fatalf("missing object should be idempotent: %v", err)
+	}
+}

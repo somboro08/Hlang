@@ -27,6 +27,7 @@ type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
 	CreateSignedDownload(context.Context, string, int) (string, error)
 	ObjectExists(context.Context, string) (bool, error)
+	DeleteAudioObject(context.Context, string) error
 	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
 
@@ -60,6 +61,27 @@ type Router struct {
 	recoveryRequests map[string]time.Time
 }
 
+func (r *Router) requireIdentity(next http.Handler) http.Handler {
+	return auth.RequireIdentity(r.verifier, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		identity, ok := auth.IdentityFromContext(req.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+		defer cancel()
+		if err := r.profiles.EnsureActive(ctx, identity); errors.Is(err, profile.ErrAccountUnavailable) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "account_unavailable"})
+			return
+		} else if err != nil {
+			r.logger.Error("verify active account failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "account_status_unavailable"})
+			return
+		}
+		next.ServeHTTP(w, req)
+	}))
+}
+
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil { logger = slog.Default() }
@@ -87,51 +109,52 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.HandleFunc("GET /v1/oral-traditions", r.listPublicOralTraditions)
 	}
 	if r.verifier != nil && r.profiles != nil {
-		mux.Handle("GET /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.me)))
-		mux.Handle("PATCH /v1/me", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMe)))
-		mux.Handle("GET /v1/editorial/units", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialUnits))))
-		mux.Handle("POST /v1/relations/proposals", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createRelationProposal)))
-		mux.Handle("GET /v1/me/relations/proposals", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyRelationProposals)))
-		mux.Handle("GET /v1/review/relations", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listRelationReviewQueue))))
-		mux.Handle("POST /v1/review/relations/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideRelationProposal))))
-		mux.Handle("POST /v1/editorial/units", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.createEditorialUnit))))
-		mux.Handle("PUT /v1/editorial/units/{id}", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.updateEditorialUnit))))
-		mux.Handle("POST /v1/editorial/units/{id}/submit", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.submitEditorialUnit))))
-		mux.Handle("POST /v1/editorial/units/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
-		mux.Handle("GET /v1/editorial/units/{id}/reviews", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
-		mux.Handle("GET /v1/me/export", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.exportMyData)))
-		mux.Handle("GET /v1/me/speaker-profile", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getOrCreateMySpeakerProfile)))
-		mux.Handle("GET /v1/me/media/images", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyMediaAssets)))
-		mux.Handle("POST /v1/me/media/images", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyMediaAsset)))
-		mux.Handle("POST /v1/me/media/images/{id}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeMyMediaAssetUpload)))
-		mux.Handle("DELETE /v1/me/media/images/{id}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.deleteMyMediaAsset)))
-		mux.Handle("GET /v1/me/media/images/{id}/url", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyMediaAssetURL)))
-		mux.Handle("GET /v1/media/images/{id}/url", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyMediaAssetURL)))
-		mux.Handle("POST /v1/media/images/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideMediaAsset))))
-		mux.Handle("GET /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyOralTraditions)))
-		mux.Handle("POST /v1/me/oral-traditions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyOralTradition)))
-		mux.Handle("POST /v1/me/oral-traditions/{id}/submit", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitMyOralTradition)))
-		mux.Handle("PUT /v1/me/oral-traditions/{id}/visibility", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.setMyOralTraditionVisibility)))
-		mux.Handle("POST /v1/oral-traditions/{id}/decision", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideOralTradition))))
-		mux.Handle("GET /v1/review/oral-traditions", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listOralTraditionReviewQueue))))
-		mux.Handle("GET /v1/review/media/images", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listMediaAssetReviewQueue))))
-		mux.Handle("GET /v1/review/media/images/{id}/url", auth.RequireIdentity(r.verifier, auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.getReviewMediaAssetURL))))
-		mux.Handle("GET /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyPrivacyRequests)))
-		mux.Handle("POST /v1/me/privacy-requests", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createMyPrivacyRequest)))
-		mux.Handle("GET /v1/me/consents", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyConsents)))
-		mux.Handle("PUT /v1/me/consents/{purpose}", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.updateMyConsent)))
-		mux.Handle("GET /v1/reviews", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listReviewTasks)))
-		mux.Handle("GET /v1/reviews/{id}/audio", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getReviewAudioURL)))
-		mux.Handle("POST /v1/reviews/{id}/votes", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitReviewVote)))
-		mux.Handle("POST /v1/translations", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitTranslation)))
-		mux.Handle("POST /v1/contributions/lexical", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.submitLexicalContribution)))
-		mux.Handle("GET /v1/me/contributions", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyContributions)))
-		mux.Handle("PATCH /v1/me/contributions/{id}/correction", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.correctMyContribution)))
-		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
-		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
-		mux.Handle("GET /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyAudioSegments)))
-		mux.Handle("PUT /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.replaceMyAudioSegments)))
-		mux.Handle("GET /v1/me/audio/{audioID}/playback", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyAudioPlaybackURL)))
+		mux.Handle("GET /v1/me", r.requireIdentity(http.HandlerFunc(r.me)))
+		mux.Handle("PATCH /v1/me", r.requireIdentity(http.HandlerFunc(r.updateMe)))
+		mux.Handle("GET /v1/editorial/units", r.requireIdentity(auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialUnits))))
+		mux.Handle("POST /v1/relations/proposals", r.requireIdentity(http.HandlerFunc(r.createRelationProposal)))
+		mux.Handle("GET /v1/me/relations/proposals", r.requireIdentity(http.HandlerFunc(r.listMyRelationProposals)))
+		mux.Handle("GET /v1/review/relations", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listRelationReviewQueue))))
+		mux.Handle("POST /v1/review/relations/{id}/decision", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideRelationProposal))))
+		mux.Handle("POST /v1/editorial/units", r.requireIdentity(auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.createEditorialUnit))))
+		mux.Handle("PUT /v1/editorial/units/{id}", r.requireIdentity(auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.updateEditorialUnit))))
+		mux.Handle("POST /v1/editorial/units/{id}/submit", r.requireIdentity(auth.RequireAnyRole("language_author", "language_admin")(http.HandlerFunc(r.submitEditorialUnit))))
+		mux.Handle("POST /v1/editorial/units/{id}/decision", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
+		mux.Handle("GET /v1/editorial/units/{id}/reviews", r.requireIdentity(auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
+		mux.Handle("GET /v1/me/export", r.requireIdentity(http.HandlerFunc(r.exportMyData)))
+		mux.Handle("GET /v1/me/speaker-profile", r.requireIdentity(http.HandlerFunc(r.getOrCreateMySpeakerProfile)))
+		mux.Handle("GET /v1/me/media/images", r.requireIdentity(http.HandlerFunc(r.listMyMediaAssets)))
+		mux.Handle("POST /v1/me/media/images", r.requireIdentity(http.HandlerFunc(r.createMyMediaAsset)))
+		mux.Handle("POST /v1/me/media/images/{id}/complete", r.requireIdentity(http.HandlerFunc(r.completeMyMediaAssetUpload)))
+		mux.Handle("DELETE /v1/me/media/images/{id}", r.requireIdentity(http.HandlerFunc(r.deleteMyMediaAsset)))
+		mux.Handle("GET /v1/me/media/images/{id}/url", r.requireIdentity(http.HandlerFunc(r.getMyMediaAssetURL)))
+		mux.Handle("GET /v1/media/images/{id}/url", r.requireIdentity(http.HandlerFunc(r.getMyMediaAssetURL)))
+		mux.Handle("POST /v1/media/images/{id}/decision", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideMediaAsset))))
+		mux.Handle("GET /v1/me/oral-traditions", r.requireIdentity(http.HandlerFunc(r.listMyOralTraditions)))
+		mux.Handle("POST /v1/me/oral-traditions", r.requireIdentity(http.HandlerFunc(r.createMyOralTradition)))
+		mux.Handle("POST /v1/me/oral-traditions/{id}/submit", r.requireIdentity(http.HandlerFunc(r.submitMyOralTradition)))
+		mux.Handle("PUT /v1/me/oral-traditions/{id}/visibility", r.requireIdentity(http.HandlerFunc(r.setMyOralTraditionVisibility)))
+		mux.Handle("POST /v1/oral-traditions/{id}/decision", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideOralTradition))))
+		mux.Handle("GET /v1/review/oral-traditions", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listOralTraditionReviewQueue))))
+		mux.Handle("GET /v1/review/media/images", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.listMediaAssetReviewQueue))))
+		mux.Handle("GET /v1/review/media/images/{id}/url", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.getReviewMediaAssetURL))))
+		mux.Handle("GET /v1/me/privacy-requests", r.requireIdentity(http.HandlerFunc(r.listMyPrivacyRequests)))
+		mux.Handle("POST /v1/me/privacy-requests", r.requireIdentity(http.HandlerFunc(r.createMyPrivacyRequest)))
+		mux.Handle("POST /v1/me/privacy-requests/{id}/confirm-deletion", r.requireIdentity(http.HandlerFunc(r.confirmMyAccountDeletion)))
+		mux.Handle("GET /v1/me/consents", r.requireIdentity(http.HandlerFunc(r.listMyConsents)))
+		mux.Handle("PUT /v1/me/consents/{purpose}", r.requireIdentity(http.HandlerFunc(r.updateMyConsent)))
+		mux.Handle("GET /v1/reviews", r.requireIdentity(http.HandlerFunc(r.listReviewTasks)))
+		mux.Handle("GET /v1/reviews/{id}/audio", r.requireIdentity(http.HandlerFunc(r.getReviewAudioURL)))
+		mux.Handle("POST /v1/reviews/{id}/votes", r.requireIdentity(http.HandlerFunc(r.submitReviewVote)))
+		mux.Handle("POST /v1/translations", r.requireIdentity(http.HandlerFunc(r.submitTranslation)))
+		mux.Handle("POST /v1/contributions/lexical", r.requireIdentity(http.HandlerFunc(r.submitLexicalContribution)))
+		mux.Handle("GET /v1/me/contributions", r.requireIdentity(http.HandlerFunc(r.listMyContributions)))
+		mux.Handle("PATCH /v1/me/contributions/{id}/correction", r.requireIdentity(http.HandlerFunc(r.correctMyContribution)))
+		mux.Handle("POST /v1/me/audio/uploads", r.requireIdentity(http.HandlerFunc(r.createAudioUpload)))
+		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", r.requireIdentity(http.HandlerFunc(r.completeAudioUpload)))
+		mux.Handle("GET /v1/me/audio/{audioID}/segments", r.requireIdentity(http.HandlerFunc(r.listMyAudioSegments)))
+		mux.Handle("PUT /v1/me/audio/{audioID}/segments", r.requireIdentity(http.HandlerFunc(r.replaceMyAudioSegments)))
+		mux.Handle("GET /v1/me/audio/{audioID}/playback", r.requireIdentity(http.HandlerFunc(r.getMyAudioPlaybackURL)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }

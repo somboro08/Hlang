@@ -123,6 +123,43 @@ class SupabaseAuthApi {
   }
 
 
+  /// Re-authenticates the current account with its existing password.
+  /// A fresh password grant updates Supabase's signed auth_time claim.
+  Future<void> reauthenticateWithPassword({required String password}) async {
+    final token = await requireAccessToken();
+    late final http.Response response;
+    try {
+      final request = http.Request('GET', _authUri('user'))
+        ..headers.addAll({
+          ..._headers,
+          'Authorization': 'Bearer $token',
+        });
+      final streamed = await _client.send(request).timeout(_timeout);
+      response = await http.Response.fromStream(streamed).timeout(_timeout);
+    } on TimeoutException {
+      throw const SupabaseAuthException('Le service d’authentification ne répond pas.');
+    } on Exception {
+      throw const SupabaseAuthException('Impossible de vérifier la session actuelle.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final error = _decodeError(response.bodyBytes);
+      throw SupabaseAuthException(error.message, statusCode: response.statusCode, code: error.code);
+    }
+    String? email;
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map && decoded['email'] is String) {
+        email = (decoded['email'] as String).trim();
+      }
+    } on Object {
+      email = null;
+    }
+    if (email == null || !_isValidEmail(email)) {
+      throw const SupabaseAuthException('Impossible de retrouver l’adresse du compte connecté.');
+    }
+    await signInWithPassword(email: email, password: password);
+  }
+
   Future<void> requestPasswordReset({required String email}) async {
     final normalizedEmail = email.trim();
     if (!_isValidEmail(normalizedEmail)) {

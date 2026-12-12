@@ -106,6 +106,31 @@ func (s *Supabase) CreateSignedDownload(ctx context.Context, objectKey string, e
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
+// DeleteAudioObject removes a private audio object. Missing objects are treated
+// as success so interrupted account-erasure jobs can be retried safely.
+func (s *Supabase) DeleteAudioObject(ctx context.Context, objectKey string) error {
+	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.baseURL+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
+	req.Header.Set("apikey", s.serviceKey)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("Supabase Storage audio deletion failed (status %d)", resp.StatusCode)
+	}
+	return nil
+}
+
 func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, error) {
 	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.baseURL+path, nil)

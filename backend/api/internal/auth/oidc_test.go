@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 type stubVerifier struct { identity *Identity; err error }
@@ -72,4 +73,20 @@ func TestRequireAnyRole(t *testing.T) {
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || called { t.Fatalf("missing role: status=%d called=%v", rec.Code, called) }
+}
+
+func TestHasRecentAuthenticationUsesAuthTimeAndRejectsOldOrFutureClaims(t *testing.T) {
+	now := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	if !HasRecentAuthentication(now.Add(-2*time.Minute).Unix(), now, 5*time.Minute) {
+		t.Fatal("recent authentication should be accepted")
+	}
+	if HasRecentAuthentication(now.Add(-6*time.Minute).Unix(), now, 5*time.Minute) {
+		t.Fatal("old authentication must be rejected")
+	}
+	if HasRecentAuthentication(now.Add(time.Minute).Unix(), now, 5*time.Minute) {
+		t.Fatal("future auth_time must be rejected")
+	}
+	if HasRecentAuthentication(0, now, 5*time.Minute) {
+		t.Fatal("missing auth_time must be rejected")
+	}
 }
