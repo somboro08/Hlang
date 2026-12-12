@@ -35,6 +35,9 @@ class AuthSessionController extends ChangeNotifier {
   String? get message => _message;
   bool get isSignedIn => _status == AuthSessionStatus.signedIn;
 
+  /// Returns a refreshed Supabase access token for authenticated Go API calls.
+  Future<String> requireAccessToken() => _authApi.requireAccessToken();
+
   Future<void> restore() async {
     AuthCredentials? credentials;
     try {
