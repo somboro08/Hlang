@@ -15,6 +15,7 @@ import (
 	"hlang/backend/api/internal/auth"
 	"hlang/backend/api/internal/config"
 	"hlang/backend/api/internal/httpapi"
+	"hlang/backend/api/internal/storage"
 )
 
 func main() {
@@ -46,7 +47,12 @@ func main() {
 		if err != nil { logger.Error("OIDC provider initialization failed", "error", err); os.Exit(1) }
 		if pool == nil { logger.Error("OIDC requires DATABASE_URL"); os.Exit(1) }
 	}
-	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier})
+	var audioStorage httpapi.AudioStorage
+	if cfg.SupabaseURL != "" {
+		audioStorage, err = storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.AudioBucket)
+		if err != nil { logger.Error("Supabase Storage initialization failed", "error", err); os.Exit(1) }
+	}
+	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStorage:audioStorage})
 	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:15*time.Second, WriteTimeout:30*time.Second, IdleTimeout:60*time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
