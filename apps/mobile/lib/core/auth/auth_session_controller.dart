@@ -121,6 +121,56 @@ class AuthSessionController extends ChangeNotifier {
     return result;
   }
 
+  Future<bool> requestPasswordReset({required String email}) async {
+    _busy = true;
+    _message = null;
+    _notifyListeners();
+    try {
+      await _authApi.requestPasswordReset(email: email);
+      _message = 'Si un compte correspond à cette adresse, un code de réinitialisation sera envoyé.';
+      return true;
+    } on SupabaseAuthException catch (error) {
+      _message = error.message;
+      return false;
+    } on Exception {
+      _message = 'Impossible de demander la réinitialisation pour le moment.';
+      return false;
+    } finally {
+      _busy = false;
+      _notifyListeners();
+    }
+  }
+
+  Future<bool> completePasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    _busy = true;
+    _message = null;
+    _notifyListeners();
+    try {
+      await _authApi.resetPasswordWithOtp(
+        email: email,
+        token: code,
+        newPassword: newPassword,
+      );
+      _status = AuthSessionStatus.signedIn;
+      await _loadProfile();
+      _message ??= 'Ton mot de passe a été modifié.';
+      return true;
+    } on SupabaseAuthException catch (error) {
+      _message = error.message;
+      return false;
+    } on Exception {
+      _message = 'Impossible de modifier le mot de passe. Vérifie le code et réessaie.';
+      return false;
+    } finally {
+      _busy = false;
+      _notifyListeners();
+    }
+  }
+
   Future<void> updateProfile({
     required String displayName,
     required String bio,
