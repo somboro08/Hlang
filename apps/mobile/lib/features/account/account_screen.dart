@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/auth/auth_session_controller.dart';
+import 'contribution_history_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({required this.authSession, super.key});
@@ -146,6 +147,16 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ContributionHistoryScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.history),
+                  label: const Text('Consulter mes contributions'),
+                ),
                 if (auth.message != null) ...[
                   const SizedBox(height: 16),
                   Text(
