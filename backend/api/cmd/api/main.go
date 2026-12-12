@@ -53,7 +53,7 @@ func main() {
 		if err != nil { logger.Error("Supabase Storage initialization failed", "error", err); os.Exit(1) }
 	}
 	handler := httpapi.NewRouter(httpapi.Dependencies{Logger:logger, DB:pool, AuthVerifier:verifier, AudioStore:audioStore})
-	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:15*time.Second, WriteTimeout:30*time.Second, IdleTimeout:60*time.Second}
+	server := &http.Server{Addr:":"+cfg.Port, Handler:handler, ReadHeaderTimeout:5*time.Second, ReadTimeout:3*time.Minute, WriteTimeout:3*time.Minute, IdleTimeout:60*time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go func() {
