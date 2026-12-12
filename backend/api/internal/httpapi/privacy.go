@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"hlang/backend/api/internal/auth"
 )
 
 type privacyRequestPayload struct {
@@ -178,5 +179,3 @@ func contextWithTimeout(req *http.Request, timeout time.Duration) (context.Conte
 	return context.WithTimeout(req.Context(), timeout)
 }
 
-// Keep the auth import explicit in this file's endpoint boundary.
-var _ = auth.IdentityFromContext
