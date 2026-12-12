@@ -137,6 +137,11 @@ func (r *Repository) SubmitReviewVote(ctx context.Context, reviewerID, taskID, d
 			translationStatus := "accepted"
 			if completedStatus == "rejected" { translationStatus = "rejected" }
 			_, err = tx.Exec(ctx, `UPDATE translations SET status = $2, reviewed_at = now() WHERE id = $1::uuid`, *translationID, translationStatus)
+			if err == nil && completedStatus == "accepted" {
+				// New lexical entries remain unlisted until the translation reaches
+				// the approval quorum. Existing public corpus entries are unchanged.
+				_, err = tx.Exec(ctx, `UPDATE linguistic_items SET visibility = 'public' WHERE id = (SELECT item_id FROM translations WHERE id = $1::uuid) AND visibility = 'unlisted'`, *translationID)
+			}
 		}
 		if err != nil { return ReviewOutcome{}, err }
 	} else {
