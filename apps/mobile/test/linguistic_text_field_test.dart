@@ -78,8 +78,8 @@ void main() {
   });
 
   testWidgets('replaces the selected text with a complete grapheme', (tester) async {
-    final controller = TextEditingController(
-      value: const TextEditingValue(
+    final controller = TextEditingController.fromValue(
+      const TextEditingValue(
         text: 'bonjour',
         selection: TextSelection(baseOffset: 1, extentOffset: 4),
       ),
