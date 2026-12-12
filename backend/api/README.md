@@ -15,6 +15,7 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `PUT /v1/me/consents/{purpose}`: append a versioned consent decision. Supported purposes: `community_playback`, `research`, `model_training`, `public_distribution`. Body: `{"status":"granted|withdrawn","consent_text_version":"v1"}`. Consent changes are append-only; withdrawal does not erase the original grant record.
 - `GET /v1/reviews?limit=30`: authenticated review queue; the contributor's own tasks are excluded.
 - `POST /v1/reviews/{id}/votes`: submit one `approve`, `reject` or `needs_revision` vote. A reviewer cannot vote on their own work, and the database also enforces this invariant. Duplicate votes are rejected. When the configured approval/rejection threshold is reached, the task and target contribution are updated transactionally.
+- `POST /v1/translations`: submit a translation for a public corpus item. The API validates the item, active target language, optional dialect and orthography, then creates the submitted translation, a two-vote review task and an audit event in one transaction. Body fields: `item_id`, `language_code`, `text`, optional `dialect_id`, `orthography_id`, `confidence_note`.
 
 ## Supabase Auth configuration
 
@@ -82,6 +83,6 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, contribution submission, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
+The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, additional contribution types, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Translation submission and community review voting are implemented. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
 
 The current service is a tested foundation, not a complete production deployment.
