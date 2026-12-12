@@ -237,3 +237,16 @@ func (r *Router) setMyOralTraditionVisibility(w http.ResponseWriter, req *http.R
 		writeJSON(w, http.StatusOK, map[string]string{"visibility": body.Visibility})
 	}
 }
+
+
+func (r *Router) listOralTraditionReviewQueue(w http.ResponseWriter, req *http.Request) {
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
+	defer cancel()
+	items, err := r.consents.ListOralTraditionReviewQueue(ctx, 100)
+	if err != nil {
+		r.logger.Error("list oral tradition review queue failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_list_review_queue"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"records": items})
+}
