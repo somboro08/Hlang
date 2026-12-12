@@ -73,6 +73,39 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
+// CreateSignedDownload returns a short-lived URL for a private object.
+// The URL is only issued after the API has authorized the reviewer and checked
+// the speaker's current community-playback consent.
+func (s *Supabase) CreateSignedDownload(ctx context.Context, objectKey string, expiresInSeconds int) (string, error) {
+	if expiresInSeconds < 60 || expiresInSeconds > 600 {
+		return "", fmt.Errorf("signed download expiry must be between 60 and 600 seconds")
+	}
+	path := "/storage/v1/object/sign/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
+	body, _ := json.Marshal(map[string]any{"expiresIn": expiresInSeconds})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+path, bytes.NewReader(body))
+	if err != nil { return "", err }
+	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
+	req.Header.Set("apikey", s.serviceKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil { return "", err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return "", fmt.Errorf("Supabase Storage could not create a signed download URL (status %d)", resp.StatusCode)
+	}
+	var payload signedUploadResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload); err != nil {
+		return "", fmt.Errorf("invalid Supabase signed-download response: %w", err)
+	}
+	if payload.SignedURL == "" { payload.SignedURL = payload.SignedUrl }
+	if payload.SignedURL == "" { return "", fmt.Errorf("Supabase returned an empty signed-download URL") }
+	if strings.HasPrefix(payload.SignedURL, "https://") { return payload.SignedURL, nil }
+	if strings.HasPrefix(payload.SignedURL, "/storage/v1/") { return s.baseURL + payload.SignedURL, nil }
+	if strings.HasPrefix(payload.SignedURL, "/") { return s.baseURL + "/storage/v1" + payload.SignedURL, nil }
+	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
+}
+
 func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, error) {
 	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.baseURL+path, nil)
