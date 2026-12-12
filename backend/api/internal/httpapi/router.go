@@ -22,6 +22,7 @@ import (
 
 type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
+	CreateSignedDownload(context.Context, string, int) (string, error)
 	ObjectExists(context.Context, string) (bool, error)
 	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
@@ -74,6 +75,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
 		mux.Handle("GET /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyAudioSegments)))
 		mux.Handle("PUT /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.replaceMyAudioSegments)))
+		mux.Handle("GET /v1/me/audio/{audioID}/playback", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.getMyAudioPlaybackURL)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -195,6 +197,53 @@ func (r *Router) me(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+
+
+func (r *Router) getMyAudioPlaybackURL(w http.ResponseWriter, req *http.Request) {
+	audioID := strings.TrimSpace(req.PathValue("audioID"))
+	if !validUUID(audioID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_audio_id_required"})
+		return
+	}
+	if r.audioStorage == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"audio_storage_not_configured"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio owner profile failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_playback"})
+		return
+	}
+	objectKey, durationMS, err := r.consents.AudioPlaybackMetadata(ctx, profileResult.ID, audioID)
+	if errors.Is(err, contribution.ErrAudioAlignmentNotAllowed) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_not_found_or_not_playable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("load owner audio metadata failed", "error", err, "audio_id", audioID)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_playback"})
+		return
+	}
+	signedURL, err := r.audioStorage.CreateSignedDownload(ctx, objectKey, 300)
+	if err != nil {
+		r.logger.Error("create owner audio playback URL failed", "error", err, "audio_id", audioID)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_prepare_audio_playback"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"audio_url":signedURL, "duration_ms":durationMS, "expires_in":300})
+}
 
 type audioSegmentRequest struct {
 	SegmentIndex int `json:"segment_index"`
