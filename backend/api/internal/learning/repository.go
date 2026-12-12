@@ -314,7 +314,7 @@ func (r *Repository) SubmitForReview(ctx context.Context, authorID, id string) e
 
 func (r *Repository) ListEditorial(ctx context.Context, userID string, reviewer bool) ([]Unit, error) {
 	statusFilter := "created_by = $1::uuid"
-	if reviewer { statusFilter = "publication_status = 'under_review'" }
+	if reviewer { statusFilter = "publication_status = 'under_review' AND created_by <> $1::uuid" }
 	query := `
 		SELECT id::text, language_code, orthography_id::text, slug, unit_type,
 			title, summary, level, estimated_minutes, sections::text, sort_order,
@@ -337,7 +337,7 @@ func (r *Repository) DecideReview(ctx context.Context, reviewerID, id string, pu
 	query := `UPDATE language_learning_units
 		SET publication_status=$3, reviewed_by=$2::uuid, reviewed_at=now(),
 			published_at=`+publishedAt+`, updated_at=now()
-		WHERE id=$1::uuid AND publication_status='under_review'`
+		WHERE id=$1::uuid AND publication_status='under_review' AND created_by <> $2::uuid`
 	tag, err := r.db.Exec(ctx, query, id, reviewerID, status)
 	if err != nil { return err }
 	if tag.RowsAffected() != 1 { return ErrEditorialConflict }
