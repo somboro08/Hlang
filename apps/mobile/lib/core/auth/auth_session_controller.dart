@@ -118,6 +118,20 @@ class AuthSessionController extends ChangeNotifier {
     return result;
   }
 
+  Future<void> updateProfile({
+    required String displayName,
+    required String bio,
+    required String preferredLocale,
+  }) async {
+    await _run(() async {
+      _profile = await _profileApi.updateProfile(
+        displayName: displayName,
+        bio: bio,
+        preferredLocale: preferredLocale,
+      );
+    });
+  }
+
   Future<void> signOut() async {
     _busy = true;
     _message = null;
