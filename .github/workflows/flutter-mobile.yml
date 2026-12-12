@@ -51,7 +51,21 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build Android debug APK
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
-        run: flutter build apk --debug
+        run: |
+          # Maven Central can temporarily throttle hosted runners (HTTP 429).
+          # Retry with backoff; do not change dependency versions for a transient registry outage.
+          for attempt in 1 2 3; do
+            if flutter build apk --debug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Android build failed; retrying in ${delay}s (attempt ${attempt}/3)."
+              sleep "$delay"
+            fi
+          done
+          echo "Android APK build failed after 3 attempts."
+          exit 1
       - name: Upload Android debug APK
         if: hashFiles('apps/mobile/android/settings.gradle.kts') != ''
         uses: actions/upload-artifact@v4
