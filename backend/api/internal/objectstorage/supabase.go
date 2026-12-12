@@ -96,7 +96,6 @@ func (s *Supabase) SignedURL(ctx context.Context, key string, expiresInSeconds i
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, payload)
 	if err != nil { return "", err }
 	req.Header.Set("apikey", s.secret)
-	req.Header.Set("Authorization", "Bearer "+s.secret)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil { return "", fmt.Errorf("Supabase Storage signed URL request failed: %w", err) }
