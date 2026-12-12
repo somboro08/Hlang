@@ -35,9 +35,17 @@ type TranslationSubmission struct {
 
 func validTranslationInput(input TranslationInput) bool {
 	text := strings.TrimSpace(input.Text)
-	return len(text) > 0 && len(text) <= 1000 &&
-		len(input.LanguageCode) >= 2 && len(input.LanguageCode) <= 16 &&
-		len(strings.TrimSpace(input.ConfidenceNote)) <= 500
+	if len(text) == 0 || len(text) > 1000 ||
+		len(input.LanguageCode) < 2 || len(input.LanguageCode) > 16 ||
+		len(strings.TrimSpace(input.ConfidenceNote)) > 500 {
+		return false
+	}
+	for _, char := range input.LanguageCode {
+		if !((char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Repository) SubmitTranslation(ctx context.Context, contributorID string, input TranslationInput) (TranslationSubmission, error) {
