@@ -167,8 +167,8 @@ func (w *DeletionWorker) claimNext(ctx context.Context) (*deletionJob, error) {
 				OR pr.processing_started_at < now() - interval '15 minutes'
 			)
 		ORDER BY pr.requested_at, pr.id
-		FOR UPDATE OF pr SKIP LOCKED
 		LIMIT 1
+		FOR UPDATE OF pr SKIP LOCKED
 	`).Scan(&job.requestID, &job.accountID, &job.authUserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if commitErr := tx.Commit(ctx); commitErr != nil {
