@@ -152,20 +152,16 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
 				FROM linguistic_senses x
 				WHERE x.created_by = $1::uuid
-					OR x.item_id IN (SELECT id FROM user_item_ids)
 			), '[]'::jsonb),
 			'linguistic_relations', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
 				FROM linguistic_relations x
 				WHERE x.created_by = $1::uuid
-					OR x.from_item_id IN (SELECT id FROM user_item_ids)
-					OR x.to_item_id IN (SELECT id FROM user_item_ids)
 			), '[]'::jsonb),
 			'linguistic_variants', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
 				FROM linguistic_variants x
 				WHERE x.contributor_id = $1::uuid
-					OR x.item_id IN (SELECT id FROM user_item_ids)
 			), '[]'::jsonb),
 			'linguistic_categories', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sort_order, x.id)
