@@ -37,7 +37,7 @@ func NewSupabase(baseURL, bucket, secret string, client *http.Client) (*Supabase
 		return nil, fmt.Errorf("Supabase storage bucket and secret key are required")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{Timeout: 3 * time.Minute}
 	}
 	return &Supabase{baseURL:baseURL, bucket:bucket, secret:secret, client:client}, nil
 }
