@@ -88,7 +88,7 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The Hlang Supabase project has migrations `001`–`008` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation, private reviewer playback authorization and community-review task creation are implemented. Before end-to-end use, create the private Storage bucket and configure the Go service's server-only Storage credentials on Render. Also verify the Email provider and asymmetric JWT signing key, deploy the updated Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, alignment write endpoints, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
+The Hlang Supabase project has migrations `001`–`008` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation, private reviewer playback authorization and community-review task creation are implemented. Before end-to-end use, verify that the existing private `hlang-audio` bucket and its 12 MiB `audio/wav` limit match the Go/Flutter validators; confirm the Go service's server-only Storage credentials on Render, the Email provider and asymmetric JWT signing key, deploy the current Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, alignment write endpoints, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
 
@@ -101,7 +101,7 @@ Configure these Render environment variables on the Go API:
 - `SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>`
 - `HLANG_AUDIO_BUCKET=hlang-audio`
 
-In Supabase Storage, use the existing bucket `hlang-audio` as **private**, with a 20 MiB file-size limit and `audio/wav` as the only allowed MIME type. Do not add public read policies. The API uses the service-role key only server-side to create signed upload URLs and verify object existence. Rotate the key if it is ever exposed; never add it to GitHub Actions mobile secrets or Flutter `--dart-define` values.
+In Supabase Storage, use the existing bucket `hlang-audio` as **private**, with a 12 MiB file-size limit and `audio/wav` as the only allowed MIME type. Do not add public read policies. The API uses the service-role key only server-side to create signed upload URLs and verify object existence. Rotate the key if it is ever exposed; never add it to GitHub Actions mobile secrets or Flutter `--dart-define` values.
 
 Apply migration `007_audio_upload_pipeline.sql` after migrations `001`–`006`. It adds a stable upload UUID, prompt metadata and the pending-upload fields required for resumable contribution submissions. The API does not apply migrations automatically.
 
