@@ -41,6 +41,9 @@ type signedUploadResponse struct {
 }
 
 func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentType string) (string, error) {
+	if contentType != "audio/wav" {
+		return "", fmt.Errorf("unsupported audio content type")
+	}
 	path := "/storage/v1/object/upload/sign/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
 	body, _ := json.Marshal(map[string]any{"upsert": false})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+path, bytes.NewReader(body))
@@ -60,8 +63,9 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload); err != nil { return "", fmt.Errorf("invalid Supabase signed-upload response: %w", err) }
 	if payload.SignedURL == "" { return "", fmt.Errorf("Supabase returned an empty signed-upload URL") }
 	if strings.HasPrefix(payload.SignedURL, "https://") { return payload.SignedURL, nil }
-	if strings.HasPrefix(payload.SignedURL, "/") { return s.baseURL + payload.SignedURL, nil }
-	return s.baseURL + "/storage/v1" + payload.SignedURL, nil
+	if strings.HasPrefix(payload.SignedURL, "/storage/v1/") { return s.baseURL + payload.SignedURL, nil }
+	if strings.HasPrefix(payload.SignedURL, "/") { return s.baseURL + "/storage/v1" + payload.SignedURL, nil }
+	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
 func (s *Supabase) ObjectExists(ctx context.Context, objectKey string) (bool, error) {
