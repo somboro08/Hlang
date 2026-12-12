@@ -4,6 +4,7 @@ import '../../core/auth/auth_session_controller.dart';
 import 'contribution_history_screen.dart';
 import 'consent_management_screen.dart';
 import 'privacy_management_screen.dart';
+import 'review_queue_screen.dart';
 import '../contribution/oral_tradition_screen.dart';
 import '../learn/editorial_workspace_screen.dart';
 
@@ -170,6 +171,16 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   icon: const Icon(Icons.privacy_tip_outlined),
                   label: const Text('Gérer mes autorisations'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ReviewQueueScreen(authSession: widget.authSession),
+                    ),
+                  ),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Espace de modération'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
