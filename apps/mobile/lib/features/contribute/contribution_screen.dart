@@ -368,7 +368,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
             Text('Sauvegarde automatique sur cet appareil', style: TextStyle(fontSize: 11, color: HlangColors.muted)),
           ]),
           const SizedBox(height: 8),
-          const Text('Cette première version conserve le brouillon localement. L’envoi au corpus communautaire sera connecté au backend dans une prochaine étape.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, height: 1.45, color: HlangColors.muted)),
+          const Text('Les champs texte sont conservés comme brouillon local. Les enregistrements audio sont envoyés à l’API après ton action, avec les contrôles de consentement et de vérification communautaire.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, height: 1.45, color: HlangColors.muted)),
         ]),
       ),
     ]));
