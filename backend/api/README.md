@@ -28,6 +28,11 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `GET /v1/me/audio/{audioID}/segments`: list the owner's existing temporal text alignment.
 - `PUT /v1/me/audio/{audioID}/segments`: atomically replace the owner's alignment after validating ordered indices, non-overlapping time ranges, audio duration, language and optional corpus-item references.
 - `POST /v1/translations`: submit a translation for a public corpus item. The API validates the item, active target language, optional dialect and orthography, then creates the submitted translation, a two-vote review task and an audit event in one transaction. Body fields: `item_id`, `language_code`, `text`, optional `dialect_id`, `orthography_id`, `confidence_note`.
+- `GET /v1/editorial/units`: list the authenticated author's own drafts, or the reviewer's pending queue (excluding their own submissions).
+- `POST /v1/editorial/units`: create a learning-unit draft. Requires the `language_author` or `language_admin` role.
+- `PUT /v1/editorial/units/{id}`: update an author's own draft only; submitted or published units cannot be edited in place.
+- `POST /v1/editorial/units/{id}/submit`: submit an owned draft for review.
+- `POST /v1/editorial/units/{id}/decision`: approve and publish, or reject back to draft. Requires `language_reviewer` or `language_admin`. Authors cannot review their own units.
 
 ## Supabase Auth configuration
 
@@ -45,7 +50,7 @@ Hlang uses Supabase Auth as its identity provider. The current Flutter authentic
 
 OIDC variables must be configured together. Authentication also requires `DATABASE_URL`. The API obtains public signing keys from `{OIDC_ISSUER}/.well-known/jwks.json`; it does not use a service-role/secret key to verify users. Verification checks the cryptographic signature, issuer, audience, expiration and not-before claims. It additionally requires `role=authenticated` and `is_anonymous=false`. A Supabase project using only legacy symmetric HS256 signing cannot be verified through public JWKS: configure an asymmetric signing key (ES256 or RS256) in Supabase before enabling this integration.
 
-The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key. The display name is profile data only: values from `user_metadata` are never used for authorization.
+The API resolves identity using the stable `iss + sub` pair; e-mail is not an account key. The display name is profile data only: values from `user_metadata` are never used for authorization. Editorial roles are read only from signed `app_metadata` claims (`language_author`, `language_reviewer`, `language_admin`); there is no self-service role assignment.
 
 ### Supabase dashboard setup
 
@@ -97,7 +102,7 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The Hlang Supabase project has migrations `001`–`011` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation, private reviewer playback authorization, community-review task creation, author-managed audio/text alignment and the read-only published learning portal are implemented. Administrative authoring, linguistic review and publication workflows for learning content still need to be built before the portal can be populated safely. Before end-to-end use, verify that the existing private `hlang-audio` bucket and its 12 MiB `audio/wav` limit match the Go/Flutter validators; confirm the Go service's server-only Storage credentials on Render, the Email provider and asymmetric JWT signing key, deploy the current Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
+The Hlang Supabase project has migrations `001`–`011` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation, private reviewer playback authorization, community-review task creation, author-managed audio/text alignment and the read-only published learning portal are implemented. The API now has role-protected draft, submission, reviewer-queue and publish/reject endpoints for learning units. Role provisioning must be performed by a trusted Supabase administrator through server-side `app_metadata`, then users must refresh their access tokens. Review comments and a durable per-decision audit trail are still not implemented; those are required before operating the editorial workflow at scale. Before end-to-end use, verify that the existing private `hlang-audio` bucket and its 12 MiB `audio/wav` limit match the Go/Flutter validators; confirm the Go service's server-only Storage credentials on Render, the Email provider and asymmetric JWT signing key, deploy the current Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
 
