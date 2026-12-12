@@ -222,6 +222,62 @@ class CorpusItemDetail {
       );
 }
 
+
+class CorpusCategory {
+  const CorpusCategory({
+    required this.id,
+    required this.slug,
+    required this.label,
+    this.languageCode,
+    this.parentId,
+    this.description,
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String slug;
+  final String label;
+  final String? languageCode;
+  final String? parentId;
+  final String? description;
+  final int sortOrder;
+
+  factory CorpusCategory.fromJson(Map<String, dynamic> json) => CorpusCategory(
+        id: json['id'] as String,
+        slug: json['slug'] as String,
+        label: json['label'] as String,
+        languageCode: json['language_code'] as String?,
+        parentId: json['parent_id'] as String?,
+        description: json['description'] as String?,
+        sortOrder: json['sort_order'] as int? ?? 0,
+      );
+}
+
+class CorpusItemPage {
+  const CorpusItemPage({
+    required this.items,
+    required this.hasMore,
+    this.nextCursor,
+  });
+
+  final List<CorpusItem> items;
+  final bool hasMore;
+  final String? nextCursor;
+
+  factory CorpusItemPage.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    if (rawItems is! List) throw const FormatException('Expected items array');
+    final cursor = json['next_cursor'];
+    return CorpusItemPage(
+      items: rawItems
+          .map((entry) => CorpusItem.fromJson(Map<String, dynamic>.from(entry as Map)))
+          .toList(growable: false),
+      hasMore: json['has_more'] as bool? ?? false,
+      nextCursor: cursor is String && cursor.isNotEmpty ? cursor : null,
+    );
+  }
+}
+
 class CorpusApiException implements Exception {
   const CorpusApiException(this.message, {this.statusCode});
 
@@ -268,6 +324,73 @@ class CorpusApi {
       throw CorpusApiException('Catalogue des langues invalide : $error');
     } on TypeError catch (error) {
       throw CorpusApiException('Structure du catalogue invalide : $error');
+    }
+  }
+
+
+  Future<List<CorpusCategory>> listCategories({required String languageCode}) async {
+    final uri = _baseUri.resolve('/v1/categories').replace(
+      queryParameters: {'language_code': languageCode},
+    );
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 8));
+    } on Exception catch (error) {
+      throw CorpusApiException('Impossible de charger les catégories : $error');
+    }
+    if (response.statusCode != 200) {
+      throw CorpusApiException(
+        'Le catalogue des catégories est indisponible (statut ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! List) throw const FormatException('Expected category array');
+      return decoded
+          .map((entry) => CorpusCategory.fromJson(Map<String, dynamic>.from(entry as Map)))
+          .toList(growable: false);
+    } on Object catch (error) {
+      throw CorpusApiException('Catalogue des catégories invalide : $error');
+    }
+  }
+
+  Future<CorpusItemPage> listItemsPage({
+    required String languageCode,
+    String query = '',
+    String? categoryId,
+    String? type,
+    String? cursor,
+    int limit = 30,
+  }) async {
+    final parameters = <String, String>{
+      'language_code': languageCode,
+      'limit': limit.clamp(1, 100).toString(),
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (categoryId != null && categoryId.isNotEmpty) 'category_id': categoryId,
+      if (type != null && type.isNotEmpty) 'type': type,
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+    };
+    final uri = _baseUri.resolve('/v1/items/page').replace(queryParameters: parameters);
+    late final http.Response response;
+    try {
+      response = await _client.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 10));
+    } on Exception catch (error) {
+      throw CorpusApiException('Impossible de charger le corpus : $error');
+    }
+    if (response.statusCode != 200) {
+      throw CorpusApiException(
+        'Le corpus est indisponible (statut ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      return CorpusItemPage.fromJson(Map<String, dynamic>.from(decoded as Map));
+    } on Object catch (error) {
+      throw CorpusApiException('Réponse paginée du corpus invalide : $error');
     }
   }
 
