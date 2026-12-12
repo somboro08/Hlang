@@ -220,7 +220,7 @@ func (r *Repository) MediaAssetUploadMetadata(ctx context.Context, ownerID, asse
 	err := r.db.QueryRow(ctx, `
 		SELECT object_key, mime_type, file_size_bytes, checksum_sha256
 		FROM media_assets
-		WHERE id = $1::uuid AND owner_id = $2::uuid AND status = 'pending_upload'
+		WHERE id = $1::uuid AND owner_id = $2::uuid AND status IN ('pending_upload', 'pending_review')
 	`, assetID, ownerID).Scan(&result.ObjectKey, &result.MimeType, &result.FileSizeBytes, &result.ChecksumSHA256)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MediaUploadMetadata{}, ErrMediaAssetNotFound
