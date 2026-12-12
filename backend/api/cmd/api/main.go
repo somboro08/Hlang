@@ -77,7 +77,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if pool != nil && cfg.SupabaseURL != "" {
-		deletionWorker, workerErr := privacy.NewDeletionWorker(pool, cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, audioStorage, imageStorage, logger)
+		deletionWorker, workerErr := privacy.NewDeletionWorker(pool, cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.AudioBucket, cfg.ImageBucket, audioStorage, imageStorage, logger)
 		if workerErr != nil {
 			logger.Error("privacy deletion worker initialization failed", "error", workerErr)
 			os.Exit(1)
