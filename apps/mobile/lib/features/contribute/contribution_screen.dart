@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
 import '../../core/language/language_workspace.dart';
+import '../../core/contribution/contribution_sync_service.dart';
 import 'audio_capture_panel.dart';
 import '../../core/theme/hlang_theme.dart';
 
@@ -26,10 +28,13 @@ class _ContributionScreenState extends State<ContributionScreen> {
   bool _consentResearch = false;
   bool _consentModelTraining = false;
   bool _consentPublicDistribution = false;
+  late final ContributionSyncService _syncService;
+  bool _syncingConsents = false;
 
   @override
   void initState() {
     super.initState();
+    _syncService = ContributionSyncService();
     final values = widget.draft.values;
     _source = TextEditingController(text: values['sourceText'] as String? ?? '');
     _target = TextEditingController(text: values['targetText'] as String? ?? '');
@@ -40,6 +45,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _consentResearch = values['audioConsentResearch'] as bool? ?? false;
     _consentModelTraining = values['audioConsentModelTraining'] as bool? ?? false;
     _consentPublicDistribution = values['audioConsentPublicDistribution'] as bool? ?? false;
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_flushConsentQueue()));
   }
 
   @override
@@ -49,6 +55,7 @@ class _ContributionScreenState extends State<ContributionScreen> {
     _context.dispose();
     _exampleSource.dispose();
     _exampleTarget.dispose();
+    unawaited(_syncService.close());
     super.dispose();
   }
 
@@ -58,6 +65,79 @@ class _ContributionScreenState extends State<ContributionScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Le brouillon n’a pas pu être sauvegardé : $error')));
+    }
+  }
+
+  String _purposeForField(String field) => switch (field) {
+        'audioConsentCommunityPlayback' => 'community_playback',
+        'audioConsentResearch' => 'research',
+        'audioConsentModelTraining' => 'model_training',
+        'audioConsentPublicDistribution' => 'public_distribution',
+        _ => throw ArgumentError.value(field, 'field'),
+      };
+
+  List<Map<String, dynamic>> _readConsentQueue() {
+    final raw = widget.draft.values['audioConsentSyncQueue'];
+    if (raw is! String || raw.isEmpty) return <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <Map<String, dynamic>>[];
+      return decoded
+          .whereType<Map>()
+          .map((entry) => Map<String, dynamic>.from(entry))
+          .toList(growable: true);
+    } on Object {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  Future<void> _enqueueConsent({
+    required String purpose,
+    required String status,
+  }) async {
+    final queue = _readConsentQueue();
+    queue.add({
+      'purpose': purpose,
+      'status': status,
+      'version': 'audio-consent-v1',
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await widget.draft.updateField('audioConsentSyncQueue', jsonEncode(queue));
+    await _flushConsentQueue();
+  }
+
+  Future<void> _flushConsentQueue() async {
+    if (_syncingConsents || !mounted) return;
+    _syncingConsents = true;
+    try {
+      while (mounted) {
+        final queue = _readConsentQueue();
+        if (queue.isEmpty) return;
+        final event = queue.first;
+        final purpose = event['purpose'];
+        final status = event['status'];
+        final version = event['version'];
+        if (purpose is! String || status is! String || version is! String) {
+          queue.removeAt(0);
+          await widget.draft.updateField('audioConsentSyncQueue', jsonEncode(queue));
+          continue;
+        }
+        try {
+          await _syncService.syncConsent(
+            purpose: purpose,
+            status: status,
+            consentTextVersion: version,
+          );
+        } on Exception {
+          // Keep the event in Continuum. It is retried the next time this
+          // screen opens or the user changes a consent while online.
+          return;
+        }
+        queue.removeAt(0);
+        await widget.draft.updateField('audioConsentSyncQueue', jsonEncode(queue));
+      }
+    } finally {
+      _syncingConsents = false;
     }
   }
 
@@ -87,6 +167,12 @@ class _ContributionScreenState extends State<ContributionScreen> {
         'audioConsentVersion': 'audio-consent-v1',
         'audioConsentUpdatedAt': DateTime.now().toUtc().toIso8601String(),
       });
+      if (previous != value) {
+        await _enqueueConsent(
+          purpose: _purposeForField(field),
+          status: value ? 'granted' : 'withdrawn',
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
