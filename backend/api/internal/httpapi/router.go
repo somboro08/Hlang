@@ -72,6 +72,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("PATCH /v1/me/contributions/{id}/correction", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.correctMyContribution)))
 		mux.Handle("POST /v1/me/audio/uploads", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.createAudioUpload)))
 		mux.Handle("POST /v1/me/audio/uploads/{uploadID}/complete", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.completeAudioUpload)))
+		mux.Handle("GET /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.listMyAudioSegments)))
+		mux.Handle("PUT /v1/me/audio/{audioID}/segments", auth.RequireIdentity(r.verifier, http.HandlerFunc(r.replaceMyAudioSegments)))
 	}
 	return securityHeaders(requestLogger(logger, mux))
 }
@@ -191,6 +193,123 @@ func (r *Router) me(w http.ResponseWriter, req *http.Request) {
 	if errors.Is(err, profile.ErrAccountUnavailable) { writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"}); return }
 	if err != nil { r.logger.Error("resolve authenticated profile failed", "error", err); writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_profile"}); return }
 	writeJSON(w, http.StatusOK, result)
+}
+
+
+type audioSegmentRequest struct {
+	SegmentIndex int `json:"segment_index"`
+	StartMS int `json:"start_ms"`
+	EndMS int `json:"end_ms"`
+	Text string `json:"text"`
+	LanguageCode string `json:"language_code"`
+	ItemID string `json:"item_id"`
+}
+
+type replaceAudioSegmentsRequest struct {
+	Segments []audioSegmentRequest `json:"segments"`
+}
+
+func (r *Router) listMyAudioSegments(w http.ResponseWriter, req *http.Request) {
+	audioID := strings.TrimSpace(req.PathValue("audioID"))
+	if !validUUID(audioID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_audio_id_required"})
+		return
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio alignment author failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_audio_alignment"})
+		return
+	}
+	segments, err := r.consents.ListAudioSegments(ctx, profileResult.ID, audioID)
+	if errors.Is(err, contribution.ErrAudioAlignmentNotAllowed) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_not_found"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("list audio alignment failed", "error", err, "audio_id", audioID)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_load_audio_alignment"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"segments":segments})
+}
+
+func (r *Router) replaceMyAudioSegments(w http.ResponseWriter, req *http.Request) {
+	audioID := strings.TrimSpace(req.PathValue("audioID"))
+	if !validUUID(audioID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"valid_audio_id_required"})
+		return
+	}
+	req.Body = http.MaxBytesReader(w, req.Body, 512*1024)
+	decoder := json.NewDecoder(req.Body)
+	decoder.DisallowUnknownFields()
+	var body replaceAudioSegmentsRequest
+	if err := decoder.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_alignment_payload"})
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_alignment_payload"})
+		return
+	}
+	if len(body.Segments) == 0 || len(body.Segments) > 300 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_alignment_payload"})
+		return
+	}
+	segments := make([]contribution.AudioSegmentInput, 0, len(body.Segments))
+	for _, segment := range body.Segments {
+		segment.LanguageCode = strings.TrimSpace(segment.LanguageCode)
+		segment.ItemID = strings.TrimSpace(segment.ItemID)
+		if !validLanguageCode(segment.LanguageCode) || (segment.ItemID != "" && !validUUID(segment.ItemID)) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_alignment_payload"})
+			return
+		}
+		segments = append(segments, contribution.AudioSegmentInput{
+			SegmentIndex:segment.SegmentIndex, StartMS:segment.StartMS, EndMS:segment.EndMS,
+			Text:segment.Text, LanguageCode:segment.LanguageCode, ItemID:segment.ItemID,
+		})
+	}
+	identity, ok := auth.IdentityFromContext(req.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"authentication_required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 12*time.Second)
+	defer cancel()
+	profileResult, err := r.profiles.ResolveOrCreate(ctx, identity)
+	if errors.Is(err, profile.ErrAccountUnavailable) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error":"account_unavailable"})
+		return
+	}
+	if err != nil {
+		r.logger.Error("resolve audio alignment author failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_save_audio_alignment"})
+		return
+	}
+	result, err := r.consents.ReplaceAudioSegments(ctx, profileResult.ID, audioID, segments)
+	switch {
+	case errors.Is(err, contribution.ErrInvalidAudioAlignment):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_alignment"})
+	case errors.Is(err, contribution.ErrAudioAlignmentNotAllowed):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error":"audio_not_found_or_not_editable"})
+	case err != nil:
+		r.logger.Error("replace audio alignment failed", "error", err, "audio_id", audioID)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_save_audio_alignment"})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"segments":result, "status":"text_aligned"})
+	}
 }
 
 type audioUploadRequest struct {
