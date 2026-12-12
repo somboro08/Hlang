@@ -171,6 +171,9 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
                           final item = _items[index];
                           final status = item['status'] as String? ?? '';
                           final reviewStatus = item['review_status'] as String? ?? status;
+                          final displayStatus = reviewStatus == 'open' || reviewStatus == 'in_progress'
+                              ? reviewStatus
+                              : status;
                           final kind = item['kind'] == 'audio' ? 'Enregistrement audio' : 'Contribution textuelle';
                           final canCorrect = item['kind'] == 'translation' &&
                               status == 'needs_revision' && reviewStatus == 'needs_revision';
@@ -185,8 +188,8 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
                                     children: [
                                       Expanded(child: Text(kind, style: Theme.of(context).textTheme.labelLarge)),
                                       Text(
-                                        _statusLabel(status),
-                                        style: TextStyle(fontWeight: FontWeight.w700, color: _statusColor(status, scheme)),
+                                        _statusLabel(displayStatus),
+                                        style: TextStyle(fontWeight: FontWeight.w700, color: _statusColor(displayStatus, scheme)),
                                       ),
                                     ],
                                   ),
