@@ -47,7 +47,7 @@ func validAudioUpload(input AudioUploadInput) bool {
 	if len(input.UploadID) != 36 || len(input.LanguageCode) < 2 || len(input.LanguageCode) > 16 ||
 		(len(strings.TrimSpace(input.SourceText)) == 0 && len(strings.TrimSpace(input.TargetText)) == 0) ||
 		len(input.SourceText) > 1000 || len(input.TargetText) > 1000 || len(input.ContextNote) > 2000 ||
-		input.MimeType != "audio/wav" || input.FileSizeBytes < 44 || input.FileSizeBytes > 20*1024*1024 ||
+		input.MimeType != "audio/wav" || input.FileSizeBytes < 44 || input.FileSizeBytes > 12*1024*1024 ||
 		input.DurationMS < 500 || input.DurationMS > 120000 || input.SampleRateHz != 16000 ||
 		input.Channels != 1 || len(input.ChecksumSHA256) != 64 {
 		return false
