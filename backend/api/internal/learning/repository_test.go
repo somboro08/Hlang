@@ -67,3 +67,32 @@ func TestScanUnitRejectsMalformedPublishedSections(t *testing.T) {
 		t.Fatal("expected malformed published sections to be rejected")
 	}
 }
+
+
+func TestValidateEditorialInput(t *testing.T) {
+	valid := EditorialInput{
+		LanguageCode:"bba", Slug:"alphabet-basics", Type:"alphabet",
+		Title:"Alphabet", Summary:"Présentation", Level:"beginner",
+		EstimatedMinutes:10, Sections:[]Section{{Title:"Introduction",Body:"Texte validé",Examples:[]string{"exemple"}}},
+	}
+	if err:=validateEditorialInput(valid); err!=nil { t.Fatalf("valid input rejected: %v",err) }
+	invalid:=valid; invalid.LanguageCode="BBA"
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("uppercase language code accepted") }
+	invalid=valid; invalid.Slug="../admin"
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("path traversal slug accepted") }
+	invalid=valid; invalid.Type="admin"
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("unknown unit type accepted") }
+	invalid=valid; invalid.EstimatedMinutes=241
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("out-of-range duration accepted") }
+	invalid=valid; invalid.Sections=nil
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("empty lesson accepted") }
+	invalid=valid; invalid.OrthographyID="not-a-uuid"
+	if err:=validateEditorialInput(invalid); err==nil { t.Fatal("invalid orthography id accepted") }
+}
+
+func TestEditorialSlugAndUUIDValidators(t *testing.T) {
+	for _,value:=range []string{"ab","alphabet-basics","lesson-2"} { if !validEditorialSlug(value) { t.Errorf("slug %q should be valid",value) } }
+	for _,value:=range []string{"a","../x","UPPER","lesson_2",""} { if validEditorialSlug(value) { t.Errorf("slug %q should be invalid",value) } }
+	if !validUUIDString("00000000-0000-4000-8000-000000000001") { t.Fatal("canonical UUID rejected") }
+	if validUUIDString("00000000-0000-4000-8000-00000000000z") { t.Fatal("invalid UUID accepted") }
+}
