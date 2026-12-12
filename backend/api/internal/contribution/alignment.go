@@ -73,7 +73,7 @@ func (r *Repository) ListAudioSegments(ctx context.Context, contributorID, audio
 
 	rows, err := r.db.Query(ctx, `
 		SELECT id::text, segment_index, start_ms, end_ms, COALESCE(text, ''),
-			COALESCE(language_code, ''), item_id::text, alignment_status, created_at
+			COALESCE(language_code, ''), COALESCE(item_id::text, ''), alignment_status, created_at
 		FROM audio_segments
 		WHERE audio_contribution_id = $1::uuid
 		ORDER BY segment_index ASC
@@ -83,10 +83,12 @@ func (r *Repository) ListAudioSegments(ctx context.Context, contributorID, audio
 	result := make([]AudioSegment, 0, 16)
 	for rows.Next() {
 		var item AudioSegment
+		var itemID string
 		if err := rows.Scan(&item.ID, &item.SegmentIndex, &item.StartMS, &item.EndMS,
-			&item.Text, &item.LanguageCode, &item.ItemID, &item.AlignmentStatus, &item.CreatedAt); err != nil {
+			&item.Text, &item.LanguageCode, &itemID, &item.AlignmentStatus, &item.CreatedAt); err != nil {
 			return nil, err
 		}
+		if itemID != "" { item.ItemID = &itemID }
 		result = append(result, item)
 	}
 	return result, rows.Err()
@@ -137,6 +139,7 @@ func (r *Repository) ReplaceAudioSegments(ctx context.Context, contributorID, au
 	result := make([]AudioSegment, 0, len(segments))
 	for _, segment := range segments {
 		var item AudioSegment
+		var itemID string
 		err = tx.QueryRow(ctx, `
 			INSERT INTO audio_segments (
 				audio_contribution_id, item_id, segment_index, start_ms, end_ms,
@@ -147,9 +150,10 @@ func (r *Repository) ReplaceAudioSegments(ctx context.Context, contributorID, au
 		`, audioID, segment.ItemID, segment.SegmentIndex, segment.StartMS,
 			segment.EndMS, segment.Text, segment.LanguageCode).Scan(
 			&item.ID, &item.SegmentIndex, &item.StartMS, &item.EndMS, &item.Text,
-			&item.LanguageCode, &item.ItemID, &item.AlignmentStatus, &item.CreatedAt,
+			&item.LanguageCode, &itemID, &item.AlignmentStatus, &item.CreatedAt,
 		)
 		if err != nil { return nil, err }
+		if itemID != "" { item.ItemID = &itemID }
 		result = append(result, item)
 	}
 	if _, err = tx.Exec(ctx, `
