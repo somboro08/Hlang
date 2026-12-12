@@ -83,14 +83,64 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
   }
 
+  Future<String?> _askRevisionComment() async {
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pourquoi faut-il revoir cette contribution ?'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 1000,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              hintText: 'Explique ce que l’auteur doit corriger…',
+            ),
+            validator: (value) => (value?.trim().isEmpty ?? true)
+                ? 'Une explication est nécessaire.'
+                : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.pop(dialogContext, controller.text.trim());
+              }
+            },
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   Future<void> _vote(String taskId, String decision) async {
+    var comment = '';
+    if (decision == 'needs_revision') {
+      final feedback = await _askRevisionComment();
+      if (feedback == null || feedback.trim().isEmpty) return;
+      comment = feedback.trim();
+    }
+    if (!mounted) return;
     setState(() => _votingTaskId = taskId);
     try {
       if (_playingTaskId == taskId) {
         await _player.stop();
         _playingTaskId = null;
       }
-      await _sync.submitReviewVote(taskId: taskId, decision: decision);
+      await _sync.submitReviewVote(taskId: taskId, decision: decision, comment: comment);
       if (!mounted) return;
       setState(() {
         _tasks.removeWhere((task) => task['id'] == taskId);
