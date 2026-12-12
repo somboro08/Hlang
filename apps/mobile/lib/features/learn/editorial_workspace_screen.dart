@@ -171,9 +171,11 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
         .map((section) => TextEditingController(text: section.title)).toList();
     final sectionBodies = unit.sections
         .map((section) => TextEditingController(text: section.body)).toList();
+    final sectionExamples = unit.sections.map((section) => section.examples).toList();
     if (sectionTitles.isEmpty) {
       sectionTitles.add(TextEditingController());
       sectionBodies.add(TextEditingController());
+      sectionExamples.add(const []);
     }
     final formKey = GlobalKey<FormState>();
     var type = unit.type;
@@ -490,6 +492,7 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
                             onPressed: () => setDialogState(() {
                               sectionTitles.removeAt(i).dispose();
                               sectionBodies.removeAt(i).dispose();
+                              sectionExamples.removeAt(i);
                             }),
                             icon: const Icon(Icons.remove_circle_outline),
                             label: const Text('Supprimer cette section'),
@@ -503,6 +506,7 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
                         onPressed: sectionTitles.length >= 40 ? null : () => setDialogState(() {
                           sectionTitles.add(TextEditingController());
                           sectionBodies.add(TextEditingController());
+                          sectionExamples.add(const []);
                         }),
                         icon: const Icon(Icons.add),
                         label: const Text('Ajouter une section'),
@@ -535,7 +539,7 @@ class _EditorialWorkspaceScreenState extends State<EditorialWorkspaceScreen> {
             LearningSection(
               title: sectionTitles[i].text.trim(),
               body: sectionBodies[i].text.trim(),
-              examples: i < unit.sections.length ? unit.sections[i].examples : const [],
+              examples: sectionExamples[i],
             ),
         ];
         await _api.updateDraft(
