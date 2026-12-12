@@ -15,7 +15,7 @@ import (
 
 const maxAudioUploadBytes = 12 * 1024 * 1024
 
-func inspectUploadedWAV(file multipart.File, size int64) (contribution.AudioMetadata, []byte, error) {
+func inspectUploadedWAV(file io.Reader, size int64) (contribution.AudioMetadata, []byte, error) {
 	if size < 44 || size > maxAudioUploadBytes { return contribution.AudioMetadata{}, nil, errors.New("invalid_audio_file_size") }
 	content, err := io.ReadAll(io.LimitReader(file, maxAudioUploadBytes+1))
 	if err != nil { return contribution.AudioMetadata{}, nil, err }
