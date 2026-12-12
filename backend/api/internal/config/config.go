@@ -54,6 +54,9 @@ func Load() (Config, error) {
 	if (cfg.SupabaseURL == "") != (cfg.SupabaseServiceRoleKey == "") {
 		return Config{}, fmt.Errorf("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured together")
 	}
+	if cfg.OIDCIssuer != "" && cfg.SupabaseURL == "" {
+		return Config{}, fmt.Errorf("Supabase Auth administration and Storage credentials are required when OIDC authentication is enabled")
+	}
 	if cfg.SupabaseURL != "" {
 		parsed, err := url.Parse(cfg.SupabaseURL)
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
