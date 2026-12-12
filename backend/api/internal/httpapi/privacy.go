@@ -158,12 +158,19 @@ func (r *Router) confirmMyAccountDeletion(w http.ResponseWriter, req *http.Reque
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
 		return
 	}
-	ctx, cancel := contextWithTimeout(req, 5*time.Second)
+	ctx, cancel := contextWithTimeout(req, 8*time.Second)
 	defer cancel()
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		r.logger.Error("begin account deletion confirmation failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	defer tx.Rollback(ctx)
 
 	var status string
 	var requestedAt time.Time
-	err = r.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE privacy_requests
 		SET status = 'processing',
 			processing_started_at = NULL,
@@ -178,11 +185,10 @@ func (r *Router) confirmMyAccountDeletion(w http.ResponseWriter, req *http.Reque
 		RETURNING status, requested_at
 	`, requestID, profileResult.ID).Scan(&status, &requestedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		var existingStatus string
-		err = r.db.QueryRow(ctx, `
-			SELECT status FROM privacy_requests
+		err = tx.QueryRow(ctx, `
+			SELECT status, requested_at FROM privacy_requests
 			WHERE id = $1::uuid AND user_id = $2::uuid AND request_type = 'deletion'
-		`, requestID, profileResult.ID).Scan(&existingStatus)
+		`, requestID, profileResult.ID).Scan(&status, &requestedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "deletion_request_not_found"})
 			return
@@ -192,13 +198,28 @@ func (r *Router) confirmMyAccountDeletion(w http.ResponseWriter, req *http.Reque
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
 			return
 		}
-		if existingStatus != "processing" {
+		if status != "processing" {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "deletion_request_not_confirmable"})
 			return
 		}
-		status = existingStatus
 	} else if err != nil {
 		r.logger.Error("confirm account deletion failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	// Block all authenticated API routes immediately. The signed access token
+	// can remain cryptographically valid until expiry, so the API also checks
+	// this account status on every authenticated request.
+	if _, err := tx.Exec(ctx, `
+		UPDATE user_accounts SET status = 'suspended', updated_at = now()
+		WHERE id = $1::uuid AND status = 'active'
+	`, profileResult.ID); err != nil {
+		r.logger.Error("suspend account for deletion failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		r.logger.Error("commit account deletion confirmation failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_confirm_deletion"})
 		return
 	}
