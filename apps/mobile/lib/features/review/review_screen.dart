@@ -49,7 +49,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       setState(() {
         _tasks = tasks;
         _loading = false;
-      }));
+      });
     } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
@@ -74,7 +74,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (mounted && _playingTaskId == taskId) {
           setState(() => _playingTaskId = null);
         }
-      });
+      }));
     } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
