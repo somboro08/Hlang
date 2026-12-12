@@ -58,6 +58,46 @@ func TestCorpusEndpointsRequireDatabase(t *testing.T) {
  }
 }
 
+
+func TestLearningEndpointsRequireDatabase(t *testing.T) {
+	handler := NewRouter(Dependencies{})
+	for _, path := range []string{
+		"/v1/learning/units?language_code=bba",
+		"/v1/learning/units/intro?language_code=bba",
+		"/v1/learning/reference?language_code=bba",
+	} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+			}
+		})
+	}
+}
+
+func TestLearningFilterValidators(t *testing.T) {
+	for _, value := range []string{"", "alphabet", "orthography", "grammar", "vocabulary", "exercise"} {
+		if !validLearningUnitType(value) { t.Errorf("type %q should be valid", value) }
+	}
+	for _, value := range []string{"admin", "all", "Alphabet", "grammar;drop"} {
+		if validLearningUnitType(value) { t.Errorf("type %q should be invalid", value) }
+	}
+	for _, value := range []string{"", "beginner", "intermediate", "advanced"} {
+		if !validLearningLevel(value) { t.Errorf("level %q should be valid", value) }
+	}
+	for _, value := range []string{"expert", "BEGINNER", "1"} {
+		if validLearningLevel(value) { t.Errorf("level %q should be invalid", value) }
+	}
+	for _, value := range []string{"ab", "bariba-basics", "lesson-1"} {
+		if !validLearningSlug(value) { t.Errorf("slug %q should be valid", value) }
+	}
+	for _, value := range []string{"", "a", "UPPER", "lesson/1", "lesson_1"} {
+		if validLearningSlug(value) { t.Errorf("slug %q should be invalid", value) }
+	}
+}
+
 func TestValidUUID(t *testing.T) {
 	if !validUUID("00000000-0000-4000-8000-000000000001") {
 		t.Fatal("canonical UUID should be valid")
