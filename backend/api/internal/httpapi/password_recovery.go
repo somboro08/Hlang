@@ -2,15 +2,42 @@ package httpapi
 
 import (
 	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
 	"net/mail"
 	"strings"
+	"time"
 )
 
 type passwordResetRequest struct {
 	Email string `json:"email"`
+}
+
+func (r *Router) allowPasswordRecovery(email string) bool {
+	digest := sha256.Sum256([]byte(strings.ToLower(email)))
+	key := hex.EncodeToString(digest[:])
+	now := time.Now()
+	r.recoveryMu.Lock()
+	defer r.recoveryMu.Unlock()
+	if r.recoveryRequests == nil {
+		r.recoveryRequests = make(map[string]time.Time)
+	}
+	for existing, expiresAt := range r.recoveryRequests {
+		if !now.Before(expiresAt) {
+			delete(r.recoveryRequests, existing)
+		}
+	}
+	if expiresAt, exists := r.recoveryRequests[key]; exists && now.Before(expiresAt) {
+		return false
+	}
+	if len(r.recoveryRequests) >= 5000 {
+		return false
+	}
+	r.recoveryRequests[key] = now.Add(time.Minute)
+	return true
 }
 
 func (r *Router) requestPasswordReset(w http.ResponseWriter, req *http.Request) {
@@ -43,6 +70,13 @@ func (r *Router) requestPasswordReset(w http.ResponseWriter, req *http.Request) 
 	}
 
 	// Deliberately return the same response whether the account exists or not.
+	// A short per-address cooldown limits abuse; only a digest is retained.
+	if !r.allowPasswordRecovery(body.Email) {
+		writeJSON(w, http.StatusAccepted, map[string]string{
+			"message": "If an account exists for this address, a recovery code will be sent.",
+		})
+		return
+	}
 	// Provider errors are logged without recording the user's email address.
 	if err := r.passwordRecovery.SendRecoveryCode(req.Context(), strings.ToLower(body.Email)); err != nil {
 		r.logger.Warn("password recovery delivery did not complete", "error", err)
