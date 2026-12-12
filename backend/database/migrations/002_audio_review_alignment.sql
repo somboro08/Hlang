@@ -1,5 +1,5 @@
 -- Hlang audio contributions, consent, review workflow and temporal alignment.
--- Metadata only: binary audio stays in object storage (R2/S3/MinIO).
+-- Metadata only: binary audio stays in the private Supabase Storage bucket; it is never stored in PostgreSQL.
 
 create table if not exists speaker_profiles (
   id uuid primary key default gen_random_uuid(),
