@@ -128,7 +128,7 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 	var payload []byte
 	err = r.db.QueryRow(ctx, `
 		SELECT jsonb_build_object(
-			'format', 'hlang-user-export-v1',
+			'format', 'hlang-user-export-v2',
 			'exported_at', now(),
 			'profile', (SELECT to_jsonb(p) FROM user_profiles p WHERE p.user_id = $1::uuid),
 			'identities', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.linked_at) FROM user_identities i WHERE i.user_id = $1::uuid), '[]'::jsonb),
@@ -222,7 +222,7 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 				WHERE ac.contributor_id = $1::uuid
 			), '[]'::jsonb),
 			'review_tasks', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_tasks x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
-			'review_votes', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_votes x WHERE x.reviewer_id = $1::uuid), '[]'::jsonb),
+			'review_votes', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_votes x WHERE x.reviewer_id = $1::uuid OR x.task_id IN (SELECT id FROM review_tasks WHERE contributor_id = $1::uuid)), '[]'::jsonb),
 			'language_learning_units', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
 				FROM language_learning_units x WHERE x.created_by = $1::uuid
@@ -254,7 +254,7 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
 				FROM media_assets x WHERE x.owner_id = $1::uuid
 			), '[]'::jsonb),
-			'contribution_events', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM contribution_events x WHERE x.actor_id = $1::uuid), '[]'::jsonb)
+			'contribution_events', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM contribution_events x WHERE x.actor_id = $1::uuid OR (x.entity_type = 'translation' AND x.entity_id IN (SELECT id FROM translations WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'audio' AND x.entity_id IN (SELECT id FROM audio_contributions WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'review_task' AND x.entity_id IN (SELECT id FROM review_tasks WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'audio_segment' AND x.entity_id IN (SELECT seg.id FROM audio_segments seg JOIN audio_contributions ac ON ac.id = seg.audio_contribution_id WHERE ac.contributor_id = $1::uuid))), '[]'::jsonb)
 		)::text
 	`, profileResult.ID).Scan(&payload)
 	if err != nil {
