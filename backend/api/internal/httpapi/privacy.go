@@ -142,6 +142,39 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 			'linguistic_items', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM linguistic_items x WHERE x.created_by = $1::uuid), '[]'::jsonb),
 			'translations', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM translations x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
 			'examples', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM linguistic_examples x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
+			'linguistic_senses', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM linguistic_senses x
+				WHERE x.created_by = $1::uuid
+					OR x.item_id IN (SELECT id FROM linguistic_items WHERE created_by = $1::uuid)
+			), '[]'::jsonb),
+			'linguistic_relations', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM linguistic_relations x
+				WHERE x.created_by = $1::uuid
+					OR x.from_item_id IN (SELECT id FROM linguistic_items WHERE created_by = $1::uuid)
+					OR x.to_item_id IN (SELECT id FROM linguistic_items WHERE created_by = $1::uuid)
+			), '[]'::jsonb),
+			'linguistic_variants', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM linguistic_variants x
+				WHERE x.contributor_id = $1::uuid
+					OR x.item_id IN (SELECT id FROM linguistic_items WHERE created_by = $1::uuid)
+			), '[]'::jsonb),
+			'linguistic_categories', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.sort_order, x.id)
+				FROM linguistic_categories x
+				WHERE x.id IN (SELECT category_id FROM linguistic_items WHERE created_by = $1::uuid AND category_id IS NOT NULL)
+			), '[]'::jsonb),
+			'source_references', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM source_references x
+				WHERE x.id IN (
+					SELECT source_reference_id FROM linguistic_items WHERE created_by = $1::uuid AND source_reference_id IS NOT NULL
+					UNION
+					SELECT source_reference_id FROM oral_tradition_records WHERE contributor_id = $1::uuid AND source_reference_id IS NOT NULL
+				)
+			), '[]'::jsonb),
 			'audio_contributions', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
 				FROM audio_contributions x WHERE x.contributor_id = $1::uuid
@@ -154,6 +187,32 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 			), '[]'::jsonb),
 			'review_tasks', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_tasks x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
 			'review_votes', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_votes x WHERE x.reviewer_id = $1::uuid), '[]'::jsonb),
+			'language_learning_units', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM language_learning_units x WHERE x.created_by = $1::uuid
+			), '[]'::jsonb),
+			'language_learning_reviews', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM language_learning_reviews x
+				WHERE x.reviewer_id = $1::uuid
+					OR x.unit_id IN (SELECT id FROM language_learning_units WHERE created_by = $1::uuid)
+			), '[]'::jsonb),
+			'oral_tradition_reviews', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM oral_tradition_reviews x
+				WHERE x.reviewer_id = $1::uuid
+					OR x.oral_tradition_id IN (SELECT id FROM oral_tradition_records WHERE contributor_id = $1::uuid)
+			), '[]'::jsonb),
+			'media_asset_reviews', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id)
+				FROM media_asset_reviews x
+				WHERE x.reviewer_id = $1::uuid
+					OR x.media_asset_id IN (SELECT id FROM media_assets WHERE owner_id = $1::uuid)
+			), '[]'::jsonb),
+			'privacy_requests', COALESCE((
+				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.requested_at, x.id)
+				FROM privacy_requests x WHERE x.user_id = $1::uuid
+			), '[]'::jsonb),
 			'oral_tradition_records', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM oral_tradition_records x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
 			'media_assets', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
