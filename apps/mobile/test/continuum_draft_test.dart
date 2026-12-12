@@ -18,6 +18,12 @@ void main() {
             'context': DraftFieldDefinition(id: 'context'),
             'exampleSource': DraftFieldDefinition(id: 'exampleSource'),
             'exampleTarget': DraftFieldDefinition(id: 'exampleTarget'),
+            'audioConsentCommunityPlayback': DraftFieldDefinition(id: 'audioConsentCommunityPlayback'),
+            'audioConsentResearch': DraftFieldDefinition(id: 'audioConsentResearch'),
+            'audioConsentModelTraining': DraftFieldDefinition(id: 'audioConsentModelTraining'),
+            'audioConsentPublicDistribution': DraftFieldDefinition(id: 'audioConsentPublicDistribution'),
+            'audioConsentVersion': DraftFieldDefinition(id: 'audioConsentVersion'),
+            'audioConsentUpdatedAt': DraftFieldDefinition(id: 'audioConsentUpdatedAt'),
           },
         );
 
@@ -44,6 +50,12 @@ void main() {
         'context': 'Utilisé pour parler de l’eau potable.',
         'exampleSource': 'Je bois de l’eau.',
         'exampleTarget': 'Exemple dans la langue cible.',
+        'audioConsentCommunityPlayback': true,
+        'audioConsentResearch': false,
+        'audioConsentModelTraining': true,
+        'audioConsentPublicDistribution': false,
+        'audioConsentVersion': 'audio-consent-v1',
+        'audioConsentUpdatedAt': '2026-12-12T00:00:00.000Z',
       });
 
       final checkpoint = await autosave.checkpointNow();
@@ -59,6 +71,12 @@ void main() {
       expect(restoredSession.values['context'], 'Utilisé pour parler de l’eau potable.');
       expect(restoredSession.values['exampleSource'], 'Je bois de l’eau.');
       expect(restoredSession.values['exampleTarget'], 'Exemple dans la langue cible.');
+      expect(restoredSession.values['audioConsentCommunityPlayback'], isTrue);
+      expect(restoredSession.values['audioConsentResearch'], isFalse);
+      expect(restoredSession.values['audioConsentModelTraining'], isTrue);
+      expect(restoredSession.values['audioConsentPublicDistribution'], isFalse);
+      expect(restoredSession.values['audioConsentVersion'], 'audio-consent-v1');
+      expect(restoredSession.values['audioConsentUpdatedAt'], '2026-12-12T00:00:00.000Z');
     });
 
     test('does not persist a draft before any field has been edited', () async {
