@@ -330,18 +330,82 @@ func (r *Repository) ListEditorial(ctx context.Context, userID string, reviewer 
 	return result, rows.Err()
 }
 
-func (r *Repository) DecideReview(ctx context.Context, reviewerID, id string, publish bool) error {
-	status := "draft"
-	publishedAt := "NULL"
-	if publish { status = "published"; publishedAt = "now()" }
-	query := `UPDATE language_learning_units
-		SET publication_status=$3, reviewed_by=$2::uuid, reviewed_at=now(),
-			published_at=`+publishedAt+`, updated_at=now()
-		WHERE id=$1::uuid AND publication_status='under_review' AND created_by <> $2::uuid`
-	tag, err := r.db.Exec(ctx, query, id, reviewerID, status)
-	if err != nil { return err }
-	if tag.RowsAffected() != 1 { return ErrEditorialConflict }
+type ReviewEvent struct {
+	ID string `json:"id"`
+	UnitID string `json:"unit_id"`
+	ReviewerID string `json:"reviewer_id"`
+	Decision string `json:"decision"`
+	Note string `json:"note"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+var ErrInvalidReviewDecision = errors.New("invalid editorial review decision")
+
+func validateReviewDecision(publish bool, note string) error {
+	if len(note) > 4000 || (!publish && len(strings.TrimSpace(note)) == 0) {
+		return ErrInvalidReviewDecision
+	}
 	return nil
+}
+
+func (r *Repository) DecideReview(ctx context.Context, reviewerID, id string, publish bool, note string) error {
+	if !validUUIDString(reviewerID) || !validUUIDString(id) || validateReviewDecision(publish, note) != nil {
+		return ErrInvalidReviewDecision
+	}
+	tx, err := r.db.Begin(ctx)
+	if err != nil { return err }
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var authorID string
+	if err := tx.QueryRow(ctx, `SELECT created_by::text FROM language_learning_units
+		WHERE id=$1::uuid AND publication_status='under_review' FOR UPDATE`, id).Scan(&authorID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) { return ErrEditorialConflict }
+		return err
+	}
+	if authorID == reviewerID { return ErrEditorialConflict }
+
+	decision, status := "changes_requested", "draft"
+	if publish { decision, status = "approved", "published" }
+	if _, err := tx.Exec(ctx, `INSERT INTO language_learning_reviews
+		(unit_id, reviewer_id, decision, note) VALUES ($1::uuid, $2::uuid, $3, $4)`,
+		id, reviewerID, decision, strings.TrimSpace(note)); err != nil { return err }
+
+	var updateErr error
+	if publish {
+		_, updateErr = tx.Exec(ctx, `UPDATE language_learning_units SET
+			publication_status=$2, reviewed_by=$3::uuid, reviewed_at=now(),
+			published_at=now(), updated_at=now()
+			WHERE id=$1::uuid AND publication_status='under_review'`, id, status, reviewerID)
+	} else {
+		_, updateErr = tx.Exec(ctx, `UPDATE language_learning_units SET
+			publication_status=$2, reviewed_by=$3::uuid, reviewed_at=now(),
+			published_at=NULL, updated_at=now()
+			WHERE id=$1::uuid AND publication_status='under_review'`, id, status, reviewerID)
+	}
+	if updateErr != nil { return updateErr }
+	return tx.Commit(ctx)
+}
+
+func (r *Repository) ListReviewHistory(ctx context.Context, unitID, userID string, reviewer bool) ([]ReviewEvent, error) {
+	if !validUUIDString(unitID) || !validUUIDString(userID) { return nil, ErrNotFound }
+	var owned bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM language_learning_units WHERE id=$1::uuid AND created_by=$2::uuid
+	)`, unitID, userID).Scan(&owned); err != nil { return nil, err }
+	if !owned && !reviewer { return nil, ErrNotFound }
+	rows, err := r.db.Query(ctx, `SELECT id::text, unit_id::text, reviewer_id::text,
+		decision, note, created_at FROM language_learning_reviews
+		WHERE unit_id=$1::uuid ORDER BY created_at ASC, id ASC`, unitID)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	result := make([]ReviewEvent, 0)
+	for rows.Next() {
+		var event ReviewEvent
+		if err := rows.Scan(&event.ID, &event.UnitID, &event.ReviewerID,
+			&event.Decision, &event.Note, &event.CreatedAt); err != nil { return nil, err }
+		result = append(result, event)
+	}
+	return result, rows.Err()
 }
 
 func validateEditorialInput(input EditorialInput) error {
