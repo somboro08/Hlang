@@ -15,7 +15,7 @@ The API is an independent Go service. Flutter communicates over versioned HTTP/J
 - `PUT /v1/me/consents/{purpose}`: append a versioned consent decision. Supported purposes: `community_playback`, `research`, `model_training`, `public_distribution`. Body: `{"status":"granted|withdrawn","consent_text_version":"v1"}`. Consent changes are append-only; withdrawal does not erase the original grant record.
 - `GET /v1/reviews?limit=30`: authenticated review queue; the contributor's own tasks are excluded.
 - `POST /v1/reviews/{id}/votes`: submit one `approve`, `reject` or `needs_revision` vote. A reviewer cannot vote on their own work, and the database also enforces this invariant. Duplicate votes are rejected. When the configured approval/rejection threshold is reached, the task and target contribution are updated transactionally.
-- `POST /v1/translations`: submit a translation for a public corpus item. The API validates the item, active target language, optional dialect and orthography, then creates the submitted translation, a two-vote review task and an audit event in one transaction. Body fields: `item_id`, `language_code`, `text`, optional `dialect_id`, `orthography_id`, `confidence_note`.
+- `POST /v1/me/audio/uploads`: create an idempotent audio contribution record and issue a short-lived, object-specific Supabase Storage upload URL. The request includes a client-generated UUID, target language, text prompt, WAV metadata and SHA-256.\n- `POST /v1/me/audio/uploads/{uploadID}/complete`: verify that the private Storage object exists, then atomically move the contribution to `under_review`, create its community review task and write an audit event.\n- `POST /v1/translations`: submit a translation for a public corpus item. The API validates the item, active target language, optional dialect and orthography, then creates the submitted translation, a two-vote review task and an audit event in one transaction. Body fields: `item_id`, `language_code`, `text`, optional `dialect_id`, `orthography_id`, `confidence_note`.
 
 ## Supabase Auth configuration
 
@@ -27,7 +27,7 @@ Hlang uses Supabase Auth as its identity provider. The current Flutter authentic
 | `APP_ENV` | `development` | Environment label |
 | `DATABASE_URL` | unset | PostgreSQL connection URL for Hlang's application data |
 | `OIDC_ISSUER` | unset | Exact Supabase Auth issuer, e.g. `https://<project-ref>.supabase.co/auth/v1` |
-| `OIDC_AUDIENCE` | unset | `authenticated` for non-anonymous Supabase user access tokens |
+| `OIDC_AUDIENCE` | unset | `authenticated` for non-anonymous Supabase user access tokens |\n| `SUPABASE_URL` | unset | Server-only Supabase project URL used by the Go Storage adapter |\n| `SUPABASE_SERVICE_ROLE_KEY` | unset | Server-only key used to issue upload tokens and verify objects; never put it in Flutter |\n| `HLANG_AUDIO_BUCKET` | `hlang-audio-private` | Private Storage bucket name |
 
 OIDC variables must be configured together. Authentication also requires `DATABASE_URL`. The API obtains public signing keys from `{OIDC_ISSUER}/.well-known/jwks.json`; it does not use a service-role/secret key to verify users. Verification checks the cryptographic signature, issuer, audience, expiration and not-before claims. It additionally requires `role=authenticated` and `is_anonymous=false`. A Supabase project using only legacy symmetric HS256 signing cannot be verified through public JWKS: configure an asymmetric signing key (ES256 or RS256) in Supabase before enabling this integration.
 
@@ -86,3 +86,22 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, additional contribution types, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Translation submission and community review voting are implemented. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
 
 The current service is a tested foundation, not a complete production deployment.
+
+## Private audio storage and upload lifecycle
+
+The API uses Supabase Storage's signed-upload endpoint. Flutter receives only a single-object, short-lived upload URL; the service-role key remains on the Go server. The API never proxies audio bytes through PostgreSQL and never returns a service-role credential.
+
+Configure these Render environment variables on the Go API:
+- `SUPABASE_URL=https://<project-ref>.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>`
+- `HLANG_AUDIO_BUCKET=hlang-audio-private`
+
+In Supabase Storage, create the bucket `hlang-audio-private` as **private**, with a 20 MiB file-size limit and `audio/wav` as the only allowed MIME type. Do not add public read policies. The API uses the service-role key only server-side to create signed upload URLs and verify object existence. Rotate the key if it is ever exposed; never add it to GitHub Actions mobile secrets or Flutter `--dart-define` values.
+
+Apply migration `007_audio_upload_pipeline.sql` after migrations `001`–`006`. It adds a stable upload UUID, prompt metadata and the pending-upload fields required for resumable contribution submissions. The API does not apply migrations automatically.
+
+The client stores the local WAV file in app-private storage and checkpoints the upload UUID and stage in Continuum. If the network drops during transfer, the same upload UUID is reused. Before retransmitting, the client asks the API to complete the upload; the API checks the private object itself. This handles the ambiguous case where Storage accepted the bytes but the client lost the response. Successful completion creates a two-vote community review task; the database trigger prevents the contributor from reviewing their own recording.
+
+Consent changes are synchronized immediately through the existing versioned consent endpoints. If offline, an ordered queue is persisted in the Continuum contribution draft and retried when the contribution screen is reopened or a consent is changed. Consent records are append-only; a withdrawal creates a new state and does not erase a prior grant.
+
+The signed URL lifetime is controlled by Supabase Storage. Treat it as a bearer capability: do not log it, persist it in Continuum, or expose it in analytics. The mobile app keeps only the upload UUID and state checkpoint.
