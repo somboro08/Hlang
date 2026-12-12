@@ -220,3 +220,19 @@ func (r *Repository) AudioObjectMetadata(ctx context.Context, contributorID, upl
 	if errors.Is(err, pgx.ErrNoRows) { return AudioObjectMetadata{}, ErrAudioUploadNotFound }
 	return result, err
 }
+
+func (r *Repository) AudioPlaybackMetadata(ctx context.Context, contributorID, audioID string) (string, int, error) {
+	var objectKey, status string
+	var durationMS int
+	err := r.db.QueryRow(ctx, `
+		SELECT object_key, status, duration_ms
+		FROM audio_contributions
+		WHERE id = $1::uuid AND contributor_id = $2::uuid
+	`, audioID, contributorID).Scan(&objectKey, &status, &durationMS)
+	if errors.Is(err, pgx.ErrNoRows) { return "", 0, ErrAudioAlignmentNotAllowed }
+	if err != nil { return "", 0, err }
+	if status == "pending_upload" || status == "quarantined" || status == "rejected" {
+		return "", 0, ErrAudioAlignmentNotAllowed
+	}
+	return objectKey, durationMS, nil
+}
