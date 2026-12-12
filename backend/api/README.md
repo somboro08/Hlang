@@ -66,7 +66,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` must be applied before enabling the new consent endpoints; it enforces one speaker profile per authenticated Hlang account. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`007` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` enforces one speaker profile per authenticated Hlang account. Migration `007_audio_upload_pipeline.sql` adds the idempotent audio-upload metadata. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
@@ -83,7 +83,7 @@ Apply migrations explicitly and in order through a reviewed deployment process. 
 
 ## Remaining before production
 
-The dedicated Hlang Supabase project and migrations `001`–`005` are configured. Flutter's native Android/iOS project scaffolding, sign-in/sign-up screens, email-provider settings and the asymmetric JWT signing-key rotation must still be completed. Magic-link/social OAuth PKCE can be added after native callback configuration. Profile editing, refresh-token lifecycle, account deletion, private object storage and audio upload, additional contribution types, alignment write endpoints, rate limiting, monitoring and production deployment remain separate tasks. Translation submission and community review voting are implemented. Consent read/write endpoints require migration 006 before deployment. Community review queue and voting use the existing review tables and no new migration.
+The Hlang Supabase project has migrations `001`–`007` applied. Native Android/iOS scaffolding, sign-in/sign-up screens, consent synchronization, audio upload preparation and community-review task creation are implemented. Before end-to-end use, create the private Storage bucket and configure the Go service's server-only Storage credentials on Render. Also verify the Email provider and asymmetric JWT signing key, deploy the updated Go API, and run a real authenticated upload test. Magic-link/social OAuth PKCE, background upload scheduling, alignment write endpoints, account deletion, rate limiting, monitoring and production release signing remain separate tasks.
 
 The current service is a tested foundation, not a complete production deployment.
 
@@ -100,7 +100,7 @@ In Supabase Storage, create the bucket `hlang-audio-private` as **private**, wit
 
 Apply migration `007_audio_upload_pipeline.sql` after migrations `001`–`006`. It adds a stable upload UUID, prompt metadata and the pending-upload fields required for resumable contribution submissions. The API does not apply migrations automatically.
 
-The client stores the local WAV file in app-private storage and checkpoints the upload UUID and stage in Continuum. If the network drops during transfer, the same upload UUID is reused. Before retransmitting, the client asks the API to complete the upload; the API checks the private object itself. This handles the ambiguous case where Storage accepted the bytes but the client lost the response. Successful completion creates a two-vote community review task; the database trigger prevents the contributor from reviewing their own recording.
+The client stores the local WAV file in app-private storage and checkpoints the upload UUID and stage in Continuum. If the network drops during transfer or the app is restarted after Storage accepted the bytes, the same upload UUID is reused. The API detects an existing object and validates the WAV header, PCM format, duration, size and SHA-256 before completing the contribution. Successful completion creates a two-vote community review task; the database trigger prevents the contributor from reviewing their own recording.
 
 Consent changes are synchronized immediately through the existing versioned consent endpoints. If offline, an ordered queue is persisted in the Continuum contribution draft and retried when the contribution screen is reopened or a consent is changed. Consent records are append-only; a withdrawal creates a new state and does not erase a prior grant.
 
