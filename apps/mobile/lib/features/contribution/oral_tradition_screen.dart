@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:crypto/crypto.dart';
+import 'package:image_picker/image_picker.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api/oral_tradition_api.dart';
+import '../../core/api/media_asset_api.dart';
 import '../../core/auth/auth_session_controller.dart';
 
 class OralTraditionScreen extends StatefulWidget {
@@ -16,6 +20,8 @@ class OralTraditionScreen extends StatefulWidget {
 class _OralTraditionScreenState extends State<OralTraditionScreen>
     with SingleTickerProviderStateMixin {
   late final OralTraditionApi _api;
+  late final MediaAssetApi _mediaApi;
+  final ImagePicker _imagePicker = ImagePicker();
   late final TabController _tabs;
   final _formKey = GlobalKey<FormState>();
   final _language = TextEditingController(text: 'bba');
@@ -32,12 +38,14 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
   String _attribution = 'anonymous';
   bool _loading = true;
   bool _saving = false;
+  String? _uploadingMediaFor;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _api = OralTraditionApi(accessToken: widget.authSession.requireAccessToken);
+    _mediaApi = MediaAssetApi(accessToken: widget.authSession.requireAccessToken);
     _tabs = TabController(length: 2, vsync: this);
     unawaited(_load());
   }
@@ -45,6 +53,7 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
   @override
   void dispose() {
     _api.close();
+    _mediaApi.close();
     _tabs.dispose();
     _language.dispose();
     _title.dispose();
@@ -123,6 +132,103 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
     }
   }
 
+  Future<void> _uploadImage(OralTraditionRecord record) async {
+    if (_speaker == null || _uploadingMediaFor != null) return;
+    final picked = await _imagePicker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1800,
+      maxHeight: 1800,
+    );
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Image vide ou supérieure à 10 Mo.')),
+        );
+      }
+      return;
+    }
+    final mimeType = _detectImageMime(bytes);
+    if (mimeType == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Format non pris en charge. Utilise JPEG, PNG ou WebP.')),
+        );
+      }
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirmer les droits sur cette image'),
+        content: const Text(
+          'Confirme que tu as créé cette image ou que tu disposes des droits nécessaires pour la partager avec la communauté HLang. Elle restera privée jusqu’à sa vérification.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Je confirme'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _uploadingMediaFor = record.id);
+    try {
+      final checksum = sha256.convert(bytes).toString();
+      final ticket = await _mediaApi.createUpload(
+        oralTraditionId: record.id,
+        speakerId: _speaker!.id,
+        mimeType: mimeType,
+        fileSizeBytes: bytes.length,
+        checksumSha256: checksum,
+        rightsEvidence: 'creator_attestation_v1: owner confirms rights for HLang community use',
+      );
+      await _mediaApi.uploadBytes(
+        ticket: ticket,
+        bytes: bytes,
+        mimeType: mimeType,
+      );
+      await _mediaApi.completeUpload(ticket.assetId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Image envoyée. Elle attend la vérification des droits et du contenu.')),
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingMediaFor = null);
+    }
+  }
+
+  String? _detectImageMime(List<int> bytes) {
+    if (bytes.length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 8 &&
+        bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 &&
+        bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10) {
+      return 'image/png';
+    }
+    if (bytes.length >= 12 &&
+        String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP') {
+      return 'image/webp';
+    }
+    return null;
+  }
+
   String _typeLabel(String type) => type == 'song' ? 'Chant' : 'Proverbe';
 
   String _statusLabel(String status) => switch (status) {
@@ -178,6 +284,21 @@ class _OralTraditionScreenState extends State<OralTraditionScreen>
                   Text(record.speakerName!, style: Theme.of(context).textTheme.labelSmall),
               ],
             ),
+            if (own) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _uploadingMediaFor == null
+                      ? () => _uploadImage(record)
+                      : null,
+                  icon: _uploadingMediaFor == record.id
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.add_photo_alternate_outlined),
+                  label: const Text('Ajouter une image'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
