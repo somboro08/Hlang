@@ -72,7 +72,7 @@ Migration `004_user_identity_profiles.sql` adds:
 - `user_identities`: unique external `issuer + subject` mapping.
 - `user_profiles`: public profile fields, separate from authentication.
 
-Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` must be applied before enabling the new consent endpoints; it enforces one speaker profile per authenticated Hlang account. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
+Apply migrations explicitly and in order through a reviewed deployment process. The API never auto-runs migrations at startup. Migrations `001`–`005` have been applied to the dedicated Hlang Supabase project. Migration `006_speaker_identity_uniqueness.sql` adds a database-level partial unique index ensuring one speaker profile per authenticated Hlang account. The API also serializes profile creation with account-scoped PostgreSQL advisory locks, so consent and audio submission do not depend on that migration being applied first; apply it through the reviewed migration process to enforce the invariant for any other database writer. Migration `005_enable_public_schema_rls.sql` enables RLS on every table in the `public` schema.
 
 ## Security invariants
 
