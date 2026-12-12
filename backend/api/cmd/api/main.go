@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"hlang/backend/api/internal/auth"
@@ -26,7 +27,16 @@ func main() {
 	var pool *pgxpool.Pool
 	if cfg.DatabaseURL != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		pool, err = pgxpool.New(ctx, cfg.DatabaseURL)
+		poolConfig, parseErr := pgxpool.ParseConfig(cfg.DatabaseURL)
+		if parseErr != nil {
+			err = parseErr
+		} else {
+			// Supabase poolers may reuse PostgreSQL server connections across
+			// client connections. Simple protocol avoids pgx named prepared
+			// statement cache collisions (SQLSTATE 42P05) through PgBouncer.
+			poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+			pool, err = pgxpool.NewWithConfig(ctx, poolConfig)
+		}
 		if err == nil { err = pool.Ping(ctx) }
 		if err == nil {
 			var bypassRLS bool
