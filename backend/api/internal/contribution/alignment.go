@@ -146,7 +146,7 @@ func (r *Repository) ReplaceAudioSegments(ctx context.Context, contributorID, au
 				text, language_code, alignment_status
 			) VALUES ($1::uuid, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, 'aligned')
 			RETURNING id::text, segment_index, start_ms, end_ms, COALESCE(text, ''),
-				COALESCE(language_code, ''), item_id::text, alignment_status, created_at
+				COALESCE(language_code, ''), COALESCE(item_id::text, ''), alignment_status, created_at
 		`, audioID, segment.ItemID, segment.SegmentIndex, segment.StartMS,
 			segment.EndMS, segment.Text, segment.LanguageCode).Scan(
 			&item.ID, &item.SegmentIndex, &item.StartMS, &item.EndMS, &item.Text,
