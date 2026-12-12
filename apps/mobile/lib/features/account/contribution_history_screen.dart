@@ -199,6 +199,21 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
                                     'Avis : ${item['approve_votes'] ?? 0} validé(s) · ${item['reject_votes'] ?? 0} refus · ${item['needs_revision_votes'] ?? 0} à revoir',
                                     style: Theme.of(context).textTheme.bodySmall,
                                   ),
+                                  if ((item['review_feedback'] as String? ?? '').trim().isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: scheme.primaryContainer.withValues(alpha: 0.35),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        'Retour de la communauté : ${item['review_feedback']}',
+                                        style: Theme.of(context).textTheme.bodySmall,
+                                      ),
+                                    ),
+                                  ],
                                   if (canCorrect) ...[
                                     const SizedBox(height: 12),
                                     SizedBox(
