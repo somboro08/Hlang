@@ -150,7 +150,7 @@ class _ContributionHistoryScreenState extends State<ContributionHistoryScreen> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading
-            ? const ListView(children: [SizedBox(height: 260, child: Center(child: CircularProgressIndicator()))])
+            ? ListView(children: [const SizedBox(height: 260, child: Center(child: CircularProgressIndicator()))])
             : _error != null
                 ? ListView(children: [
                     const SizedBox(height: 100),
