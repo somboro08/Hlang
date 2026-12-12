@@ -158,6 +158,10 @@ func (r *Router) createAudioUpload(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_audio_upload_metadata"})
 		return
 	}
+	if errors.Is(err, contribution.ErrAudioUploadConflict) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error":"audio_upload_id_conflict"})
+		return
+	}
 	if err != nil {
 		r.logger.Error("create audio upload record failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_upload"})
