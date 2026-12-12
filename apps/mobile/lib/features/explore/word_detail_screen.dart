@@ -222,7 +222,7 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
               const SizedBox(height: 18),
               _DetailSection(
                 title: 'Relations linguistiques',
-                icon: Iconsax.hierarchy,
+                icon: Iconsax.hierarchy_square_3,
                 child: detail == null || detail.relations.isEmpty
                     ? const _EmptyState(
                         text: 'Les liens entre synonymes, antonymes, formes dérivées et expressions associées apparaîtront ici lorsqu’ils auront été documentés.',
@@ -259,7 +259,7 @@ class _WordDetailScreenState extends State<WordDetailScreen> {
               const SizedBox(height: 18),
               _DetailSection(
                 title: 'Variantes',
-                icon: Iconsax.text,
+                icon: Iconsax.translate,
                 child: detail == null || detail.variants.isEmpty
                     ? const _EmptyState(
                         text: 'Les variantes orthographiques, régionales et de prononciation validées seront affichées ici.',
