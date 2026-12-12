@@ -97,10 +97,25 @@ func decodeCursor(value string) (itemCursor, error) {
 	if value == "" { return cursor, nil }
 	payload, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil { return cursor, errors.New("invalid corpus cursor") }
-	if err := json.Unmarshal(payload, &cursor); err != nil || cursor.CreatedAt.IsZero() || len(cursor.ID) != 36 {
+	if err := json.Unmarshal(payload, &cursor); err != nil || cursor.CreatedAt.IsZero() || !validCursorUUID(cursor.ID) {
 		return itemCursor{}, errors.New("invalid corpus cursor")
 	}
 	return cursor, nil
+}
+
+
+func validCursorUUID(value string) bool {
+	if len(value) != 36 { return false }
+	for index, char := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if char != '-' { return false }
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Repository) ListCategories(ctx context.Context, languageCode string) ([]Category, error) {
