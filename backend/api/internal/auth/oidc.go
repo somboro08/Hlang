@@ -69,7 +69,7 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		EmailVerified     bool   `json:"email_verified"`
 		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
-		UserMetadata      struct {
+		AppMetadata       struct {\n\t\t\tRole  string   `json:"role"`\n\t\t\tRoles []string `json:"roles"`\n\t\t} `json:"app_metadata"`\n\t\tUserMetadata      struct {
 			DisplayName string `json:"display_name"`
 			FullName    string `json:"full_name"`
 			Name        string `json:"name"`
@@ -90,7 +90,7 @@ func (v *OIDCVerifier) Verify(ctx context.Context, raw string) (*Identity, error
 		Subject:       token.Subject,
 		Email:         strings.TrimSpace(claims.Email),
 		EmailVerified: claims.EmailVerified && strings.TrimSpace(claims.Email) != "",
-		DisplayName:   strings.TrimSpace(claims.Name),
+		DisplayName:   strings.TrimSpace(claims.Name),\n\t\tRoles:         trustedRoles(claims.AppMetadata.Role, claims.AppMetadata.Roles),
 	}
 	if identity.DisplayName == "" {
 		identity.DisplayName = strings.TrimSpace(claims.UserMetadata.DisplayName)
@@ -134,4 +134,48 @@ func RequireIdentity(verifier TokenVerifier, next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), identityContextKey{}, identity)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+
+// trustedRoles accepts authorization claims only from signed app_metadata.
+// user_metadata is deliberately never consulted for permissions.
+func trustedRoles(primary string, additional []string) []string {
+	allowed := map[string]struct{}{
+		"language_author": {},
+		"language_reviewer": {},
+		"language_admin": {},
+	}
+	seen := make(map[string]struct{}, len(additional)+1)
+	result := make([]string, 0, len(additional)+1)
+	for _, candidate := range append([]string{primary}, additional...) {
+		role := strings.TrimSpace(candidate)
+		if _, ok := allowed[role]; !ok { continue }
+		if _, duplicate := seen[role]; duplicate { continue }
+		seen[role] = struct{}{}
+		result = append(result, role)
+	}
+	return result
+}
+
+// RequireAnyRole protects editorial routes. Roles must come from verified,
+// signed app_metadata claims and are refreshed with the user's access token.
+func RequireAnyRole(roles ...string) func(http.Handler) http.Handler {
+	required := make(map[string]struct{}, len(roles))
+	for _, role := range roles { required[role] = struct{}{} }
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			identity, ok := IdentityFromContext(r.Context())
+			if !ok {
+				http.Error(w, `{"error":"authentication_required"}`, http.StatusUnauthorized)
+				return
+			}
+			for _, role := range identity.Roles {
+				if _, allowed := required[role]; allowed {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			http.Error(w, `{"error":"editorial_permission_required"}`, http.StatusForbidden)
+		})
+	}
 }
