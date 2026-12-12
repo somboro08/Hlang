@@ -1,7 +1,11 @@
 package storage
 
 import (
+	"context"
 	"encoding/binary"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -42,5 +46,45 @@ func TestValidWAVHeader(t *testing.T) {
 	}
 	if validWAVHeader(wavHeader(120001), int64(32000*120001/1000)+44) {
 		t.Fatal("audio longer than 120 seconds should be rejected")
+	}
+}
+
+func TestCreateSignedDownloadUsesPrivateStorageEndpointAndExpiry(t *testing.T) {
+	var gotPath, gotBody, gotAuthorization string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuthorization = r.Header.Get("Authorization")
+		body := make([]byte, 256)
+		n, _ := r.Body.Read(body)
+		gotBody = string(body[:n])
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"signedURL":"/storage/v1/object/sign/hlang-audio-private/user/file.wav?token=abc"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewSupabase(server.URL, "server-secret", "hlang-audio-private")
+	if err != nil { t.Fatal(err) }
+	client.client = server.Client()
+	signedURL, err := client.CreateSignedDownload(context.Background(), "user/file.wav", 300)
+	if err != nil { t.Fatal(err) }
+	if gotPath != "/storage/v1/object/sign/hlang-audio-private/user/file.wav" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if !strings.Contains(gotBody, `"expiresIn":300`) {
+		t.Fatalf("request body = %q", gotBody)
+	}
+	if gotAuthorization != "Bearer server-secret" {
+		t.Fatalf("authorization = %q", gotAuthorization)
+	}
+	if signedURL != server.URL+"/storage/v1/object/sign/hlang-audio-private/user/file.wav?token=abc" {
+		t.Fatalf("signed URL = %q", signedURL)
+	}
+}
+
+func TestCreateSignedDownloadRejectsUnsafeExpiry(t *testing.T) {
+	client, err := NewSupabase("https://example.supabase.co", "server-secret", "hlang-audio-private")
+	if err != nil { t.Fatal(err) }
+	if _, err := client.CreateSignedDownload(context.Background(), "user/file.wav", 3600); err == nil {
+		t.Fatal("expiry above ten minutes should be rejected")
 	}
 }
