@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"net/mail"
 	"net/http"
 	"strconv"
+	"sync"
 	"strings"
 	"time"
 
@@ -56,6 +59,8 @@ type Router struct {
 	audioStorage AudioStorage
 	imageStorage ImageStorage
 	passwordRecovery emailer.PasswordRecovery
+	recoveryMu sync.Mutex
+	recoveryRequests map[string]time.Time
 }
 
 func NewRouter(deps Dependencies) http.Handler {
