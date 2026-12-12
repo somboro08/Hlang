@@ -300,3 +300,24 @@ func (r *Repository) DecideMediaAsset(ctx context.Context, reviewerID, assetID, 
 	}
 	return nil
 }
+
+
+func (r *Repository) RemoveMyMediaAsset(ctx context.Context, ownerID, assetID string) (string, error) {
+	var objectKey string
+	err := r.db.QueryRow(ctx, `
+		UPDATE media_assets
+		SET status = 'removed', visibility = 'private'
+		WHERE id = $1::uuid AND owner_id = $2::uuid AND status <> 'removed'
+		RETURNING object_key
+	`, assetID, ownerID).Scan(&objectKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = r.db.QueryRow(ctx, `
+			SELECT object_key FROM media_assets
+			WHERE id = $1::uuid AND owner_id = $2::uuid AND status = 'removed'
+		`, assetID, ownerID).Scan(&objectKey)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrMediaAssetNotFound
+	}
+	return objectKey, err
+}
