@@ -16,6 +16,7 @@ DraftSession _createContributionDraft(DraftRepository repository) => DraftSessio
       schema: DraftSchema(version: 1),
       fields: {
         'sourceText': DraftFieldDefinition(id: 'sourceText'),
+        'lexicalSubmissionRequestId': DraftFieldDefinition(id: 'lexicalSubmissionRequestId'),
         'targetText': DraftFieldDefinition(id: 'targetText'),
         'context': DraftFieldDefinition(id: 'context'),
         'exampleSource': DraftFieldDefinition(id: 'exampleSource'),
