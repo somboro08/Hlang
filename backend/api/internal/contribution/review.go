@@ -23,6 +23,8 @@ type ReviewTask struct {
 	TargetType string `json:"target_type"`
 	TargetID string `json:"target_id"`
 	Text string `json:"text"`
+	SourceText string `json:"source_text"`
+	ProposedText string `json:"proposed_text"`
 	RequiredVotes int16 `json:"required_votes"`
 	CreatedAt time.Time `json:"created_at"`
 	DueAt *time.Time `json:"due_at,omitempty"`
@@ -49,7 +51,9 @@ func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, lim
 			rt.id::text,
 			CASE WHEN rt.audio_contribution_id IS NULL THEN 'translation' ELSE 'audio' END,
 			COALESCE(rt.audio_contribution_id, rt.translation_id)::text,
-			COALESCE(li.text, tr.text, ac.target_text, ac.source_text, ''),
+			COALESCE(tr.text, ac.target_text, li.text, ac.source_text, ''),
+			COALESCE(ac.source_text, li.text, ''),
+			COALESCE(tr.text, ac.target_text, ''),
 			rt.required_votes,
 			rt.created_at,
 			rt.due_at
@@ -68,7 +72,7 @@ func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, lim
 	result := make([]ReviewTask, 0, limit)
 	for rows.Next() {
 		var task ReviewTask
-		if err := rows.Scan(&task.ID, &task.TargetType, &task.TargetID, &task.Text, &task.RequiredVotes, &task.CreatedAt, &task.DueAt); err != nil { return nil, err }
+		if err := rows.Scan(&task.ID, &task.TargetType, &task.TargetID, &task.Text, &task.SourceText, &task.ProposedText, &task.RequiredVotes, &task.CreatedAt, &task.DueAt); err != nil { return nil, err }
 		result = append(result, task)
 	}
 	return result, rows.Err()
