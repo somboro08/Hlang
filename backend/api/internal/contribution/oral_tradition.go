@@ -393,3 +393,31 @@ func (r *Repository) SetOralTraditionVisibility(ctx context.Context, contributor
 	}
 	return nil
 }
+
+
+func (r *Repository) ListOralTraditionReviewQueue(ctx context.Context, limit int) ([]OralTraditionRecord, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT `+oralTraditionColumns+`
+		FROM oral_tradition_records otr
+		JOIN speaker_profiles sp ON sp.id = otr.speaker_id
+		WHERE otr.publication_status = 'under_review'
+		ORDER BY otr.created_at ASC, otr.id ASC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]OralTraditionRecord, 0)
+	for rows.Next() {
+		item, err := scanOralTradition(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
