@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 type Store interface {
 	Put(ctx context.Context, key string, body []byte, contentType string) error
 	Delete(ctx context.Context, key string) error
+	SignedURL(ctx context.Context, key string, expiresInSeconds int) (string, error)
 }
 
 type Supabase struct {
@@ -82,4 +84,33 @@ func (s *Supabase) Put(ctx context.Context, key string, body []byte, contentType
 
 func (s *Supabase) Delete(ctx context.Context, key string) error {
 	return s.request(ctx, http.MethodDelete, key, "", nil)
+}
+
+func (s *Supabase) SignedURL(ctx context.Context, key string, expiresInSeconds int) (string, error) {
+	if expiresInSeconds < 60 || expiresInSeconds > 900 {
+		return "", fmt.Errorf("signed URL expiry must be between 60 and 900 seconds")
+	}
+	objectURL, err := s.objectURL(key)
+	if err != nil { return "", err }
+	endpoint := strings.Replace(objectURL, "/storage/v1/object/", "/storage/v1/object/sign/", 1)
+	payload := strings.NewReader(fmt.Sprintf(`{"expiresIn":%d}`, expiresInSeconds))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, payload)
+	if err != nil { return "", err }
+	req.Header.Set("apikey", s.secret)
+	req.Header.Set("Authorization", "Bearer "+s.secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil { return "", fmt.Errorf("Supabase Storage signed URL request failed: %w", err) }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return "", fmt.Errorf("Supabase Storage signed URL returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(message)))
+	}
+	var result struct { SignedURL string `json:"signedURL"` }
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&result); err != nil { return "", fmt.Errorf("invalid Supabase signed URL response: %w", err) }
+	if !strings.HasPrefix(result.SignedURL, "/object/sign/") && !strings.HasPrefix(result.SignedURL, "/storage/v1/object/sign/") {
+		return "", fmt.Errorf("Supabase returned an invalid signed URL path")
+	}
+	if strings.HasPrefix(result.SignedURL, "/storage/v1/") { return s.baseURL + result.SignedURL, nil }
+	return s.baseURL + "/storage/v1" + result.SignedURL, nil
 }
