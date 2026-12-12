@@ -44,8 +44,8 @@ void main() {
   }
 
   testWidgets('inserts a published grapheme at the current cursor', (tester) async {
-    final controller = TextEditingController(
-      value: const TextEditingValue(
+    final controller = TextEditingController.fromValue(
+      const TextEditingValue(
         text: 'ab',
         selection: TextSelection.collapsed(offset: 1),
       ),
