@@ -2,7 +2,7 @@ package contribution
 
 import "testing"
 
-func TestValidReviewDecision(t *testing.T) {
+func TestValidReviewDecisionRequiresRevisionFeedback(t *testing.T) {
 	tests := []struct {
 		name string
 		decision string
