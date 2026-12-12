@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS linguistic_relation_proposals (
   created_by uuid NOT NULL REFERENCES user_accounts(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewer_id uuid REFERENCES user_accounts(id) ON DELETE RESTRICT,
+  reviewer_id uuid REFERENCES user_accounts(id) ON DELETE SET NULL,
   review_note text,
   created_at timestamptz NOT NULL DEFAULT now(),
   reviewed_at timestamptz,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS linguistic_relation_proposals (
   CONSTRAINT relation_proposal_review_note_length CHECK (review_note IS NULL OR length(review_note) <= 2000),
   CONSTRAINT relation_proposal_review_state CHECK (
     (status = 'pending' AND reviewer_id IS NULL AND reviewed_at IS NULL)
-    OR (status <> 'pending' AND reviewer_id IS NOT NULL AND reviewed_at IS NOT NULL)
+    OR (status <> 'pending' AND reviewed_at IS NOT NULL)
   )
 );
 
