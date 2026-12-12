@@ -76,10 +76,31 @@ func (r *Router) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status":"ok"})
 }
 func (r *Router) readiness(w http.ResponseWriter, req *http.Request) {
-	if r.db == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status":"not_ready","reason":"database_not_configured"}); return }
-	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second); defer cancel()
-	if err := r.db.Ping(ctx); err != nil { r.logger.Warn("readiness database ping failed", "error", err); writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status":"not_ready","reason":"database_unavailable"}); return }
-	writeJSON(w, http.StatusOK, map[string]string{"status":"ready"})
+	capabilities := map[string]string{
+		"database": "unavailable",
+		"authentication": "disabled",
+		"audio_storage": "disabled",
+	}
+	if r.verifier != nil { capabilities["authentication"] = "configured" }
+	if r.audioStorage != nil { capabilities["audio_storage"] = "configured" }
+	if r.db == nil {
+		capabilities["status"] = "not_ready"
+		capabilities["reason"] = "database_not_configured"
+		writeJSON(w, http.StatusServiceUnavailable, capabilities)
+		return
+	}
+	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
+	defer cancel()
+	if err := r.db.Ping(ctx); err != nil {
+		r.logger.Warn("readiness database ping failed", "error", err)
+		capabilities["status"] = "not_ready"
+		capabilities["reason"] = "database_unavailable"
+		writeJSON(w, http.StatusServiceUnavailable, capabilities)
+		return
+	}
+	capabilities["database"] = "ready"
+	capabilities["status"] = "ready"
+	writeJSON(w, http.StatusOK, capabilities)
 }
 func (r *Router) metadata(w http.ResponseWriter, _ *http.Request) {
 	authStatus := "disabled"
