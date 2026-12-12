@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/mail"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"hlang/backend/api/internal/learning"
 	"hlang/backend/api/internal/contribution"
 	"hlang/backend/api/internal/profile"
+	"hlang/backend/api/internal/emailer"
 )
 
 type AudioStorage interface {
@@ -41,6 +43,7 @@ type Dependencies struct {
 	AuthVerifier auth.TokenVerifier
 	AudioStorage AudioStorage
 	ImageStorage ImageStorage
+	PasswordRecovery emailer.PasswordRecovery
 }
 type Router struct {
 	logger *slog.Logger
@@ -52,12 +55,13 @@ type Router struct {
 	verifier auth.TokenVerifier
 	audioStorage AudioStorage
 	imageStorage ImageStorage
+	passwordRecovery emailer.PasswordRecovery
 }
 
 func NewRouter(deps Dependencies) http.Handler {
 	logger := deps.Logger
 	if logger == nil { logger = slog.Default() }
-	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage, imageStorage:deps.ImageStorage}
+	r := &Router{logger:logger, db:deps.DB, verifier:deps.AuthVerifier, audioStorage:deps.AudioStorage, imageStorage:deps.ImageStorage, passwordRecovery:deps.PasswordRecovery}
 	if deps.DB != nil {
 		r.corpus = corpus.NewRepository(deps.DB)
 		r.learning = learning.NewRepository(deps.DB)
@@ -66,6 +70,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", r.health)
+	mux.HandleFunc("POST /v1/auth/password-reset", r.requestPasswordReset)
 	mux.HandleFunc("GET /readyz", r.readiness)
 	mux.HandleFunc("GET /v1/meta", r.metadata)
 	mux.HandleFunc("GET /v1/languages", r.listLanguages)
