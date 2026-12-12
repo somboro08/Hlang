@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:continuum_drafts/continuum_drafts.dart';
@@ -162,7 +163,13 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
         _position = Duration.zero;
       });
       try {
-        await widget.draft.updateFields(result.toDraftValues());
+        await widget.draft.updateFields({
+          ...result.toDraftValues(),
+          'audioUploadId': '',
+          'audioUploadState': '',
+          'audioContributionId': '',
+        });
+        if (mounted) setState(() => _uploadState = null);
         if (!mounted) return;
         setState(() => _errorMessage = null);
       } catch (_) {
@@ -175,6 +182,37 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       setState(() => _errorMessage = _messageFor(error));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _flushPendingConsents() async {
+    final raw = widget.draft.values['audioConsentSyncQueue'];
+    if (raw is! String || raw.isEmpty) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      throw const ContributionSyncException('La file de consentement locale est invalide.');
+    }
+    final remaining = decoded
+        .whereType<Map>()
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .toList(growable: true);
+    while (remaining.isNotEmpty) {
+      final event = remaining.first;
+      final purpose = event['purpose'];
+      final status = event['status'];
+      final version = event['version'];
+      if (purpose is! String || status is! String || version is! String) {
+        remaining.removeAt(0);
+        await widget.draft.updateField('audioConsentSyncQueue', jsonEncode(remaining));
+        continue;
+      }
+      await _syncService.syncConsent(
+        purpose: purpose,
+        status: status,
+        consentTextVersion: version,
+      );
+      remaining.removeAt(0);
+      await widget.draft.updateField('audioConsentSyncQueue', jsonEncode(remaining));
     }
   }
 
@@ -199,6 +237,7 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     });
 
     try {
+      await _flushPendingConsents();
       final previousUploadState =
           widget.draft.values['audioUploadState'] as String?;
       await widget.draft.updateFields({
@@ -335,6 +374,9 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
       'audioSampleRateHz': 0,
       'audioChannels': 0,
       'audioMimeType': '',
+      'audioUploadId': '',
+      'audioUploadState': '',
+      'audioContributionId': '',
     });
   }
 
