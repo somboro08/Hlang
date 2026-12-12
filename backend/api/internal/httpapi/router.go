@@ -22,6 +22,7 @@ import (
 
 type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
+	ObjectExists(context.Context, string) (bool, error)
 	VerifyObject(context.Context, string, int64, string) (bool, error)
 }
 
@@ -167,6 +168,36 @@ func (r *Router) createAudioUpload(w http.ResponseWriter, req *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_prepare_audio_upload"})
 		return
 	}
+	exists, err := r.audioStorage.ObjectExists(ctx, upload.ObjectKey)
+	if err != nil {
+		r.logger.Error("check existing audio object failed", "error", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_check_audio_object"})
+		return
+	}
+	if exists {
+		valid, verifyErr := r.audioStorage.VerifyObject(ctx, upload.ObjectKey, body.FileSizeBytes, body.ChecksumSHA256)
+		if verifyErr != nil {
+			r.logger.Error("verify existing audio object failed", "error", verifyErr)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_verify_audio_object"})
+			return
+		}
+		if !valid {
+			writeJSON(w, http.StatusConflict, map[string]string{"error":"existing_audio_object_integrity_mismatch"})
+			return
+		}
+		completed, completeErr := r.consents.CompleteAudioUpload(ctx, profileResult.ID, upload.UploadID)
+		if completeErr != nil {
+			r.logger.Error("complete recovered audio upload failed", "error", completeErr)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"could_not_complete_audio_upload"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"upload_id":upload.UploadID, "audio_contribution_id":completed.AudioContributionID,
+			"status":completed.Status, "already_uploaded":true, "upload_url":"",
+			"content_type":body.MimeType,
+		})
+		return
+	}
 	signedURL, err := r.audioStorage.CreateSignedUpload(ctx, upload.ObjectKey, body.MimeType)
 	if err != nil {
 		r.logger.Error("create signed audio upload URL failed", "error", err)
@@ -176,7 +207,7 @@ func (r *Router) createAudioUpload(w http.ResponseWriter, req *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"upload_id":upload.UploadID, "audio_contribution_id":upload.ID,
 		"object_key":upload.ObjectKey, "status":upload.Status, "upload_url":signedURL,
-		"method":"PUT", "content_type":body.MimeType,
+		"already_uploaded":false, "method":"PUT", "content_type":body.MimeType,
 	})
 }
 
