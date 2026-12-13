@@ -134,9 +134,14 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
         content: Form(
           key: formKey,
           child: FormField<String>(
-            validator: (value) => (value?.trim().isEmpty ?? true)
-                ? 'Saisis le texte entendu.'
-                : null,
+            validator: (value) {
+              final text = value?.trim() ?? '';
+              if (text.isEmpty) return 'Saisis le texte entendu.';
+              if (text.length > 1000) {
+                return 'Le texte ne peut pas dépasser 1 000 caractères.';
+              }
+              return null;
+            },
             builder: (field) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
