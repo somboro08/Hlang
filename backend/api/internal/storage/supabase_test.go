@@ -130,3 +130,36 @@ func TestDeleteAudioObjectTreatsMissingObjectAsSuccess(t *testing.T) {
 		t.Fatalf("missing object should be idempotent: %v", err)
 	}
 }
+
+func TestDownloadObjectUsesPrivateBucketAndEnforcesSizeLimit(t *testing.T) {
+	var gotMethod, gotPath, gotAuthorization string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuthorization = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "audio/wav")
+		_, _ = w.Write([]byte("private-audio"))
+	}))
+	defer server.Close()
+
+	client, err := NewSupabase(server.URL, "server-secret", "hlang-audio-private")
+	if err != nil { t.Fatal(err) }
+	client.client = server.Client()
+	data, mime, err := client.DownloadObject(context.Background(), "account/audio.wav", 32)
+	if err != nil { t.Fatal(err) }
+	if string(data) != "private-audio" || mime != "audio/wav" {
+		t.Fatalf("download = %q, %q", data, mime)
+	}
+	if gotMethod != http.MethodGet || gotPath != "/storage/v1/object/hlang-audio-private/account/audio.wav" {
+		t.Fatalf("request = %s %s", gotMethod, gotPath)
+	}
+	if gotAuthorization != "Bearer server-secret" {
+		t.Fatalf("authorization = %q", gotAuthorization)
+	}
+	if _, _, err := client.DownloadObject(context.Background(), "account/audio.wav", 4); err == nil {
+		t.Fatal("oversized object should be rejected")
+	}
+	if _, _, err := client.DownloadObject(context.Background(), "account/audio.wav", 20*1024*1024+1); err == nil {
+		t.Fatal("unsafe per-object limit should be rejected")
+	}
+}
