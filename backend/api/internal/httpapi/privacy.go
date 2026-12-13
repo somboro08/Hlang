@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -396,6 +398,146 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(payload)
+}
+
+// exportObjectReader is implemented by the configured private Supabase bucket clients.
+type exportObjectReader interface {
+	DownloadObject(context.Context, string, int64) ([]byte, string, error)
+}
+
+// exportMyMediaArchive creates a bounded ZIP containing the authenticated user's
+// original audio and image files. Structured records remain in /v1/me/export;
+// the mobile client shares both files together.
+func (r *Router) exportMyMediaArchive(w http.ResponseWriter, req *http.Request) {
+	profileResult, err := r.authenticatedProfile(req)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication_required"})
+		return
+	}
+	audioReader, audioOK := r.audioStorage.(exportObjectReader)
+	imageReader, imageOK := r.imageStorage.(exportObjectReader)
+	if !audioOK || !imageOK {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "media_export_storage_unavailable"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(req.Context(), 90*time.Second)
+	defer cancel()
+
+	type exportObject struct {
+		id string
+		key string
+		mime string
+	}
+	audioRows, err := r.db.Query(ctx, `
+		SELECT id::text, object_key
+		FROM audio_contributions
+		WHERE (contributor_id = $1::uuid OR speaker_id IN (
+			SELECT id FROM speaker_profiles WHERE user_id = $1::uuid
+		)) AND object_key IS NOT NULL AND object_key <> ''
+		ORDER BY created_at, id
+	`, profileResult.ID)
+	if err != nil {
+		r.logger.Error("list personal audio files for export failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+		return
+	}
+	audioObjects := make([]exportObject, 0)
+	for audioRows.Next() {
+		var item exportObject
+		if err := audioRows.Scan(&item.id, &item.key); err != nil {
+			audioRows.Close()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+			return
+		}
+		audioObjects = append(audioObjects, item)
+	}
+	if err := audioRows.Err(); err != nil {
+		audioRows.Close()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+		return
+	}
+	audioRows.Close()
+
+	imageRows, err := r.db.Query(ctx, `
+		SELECT id::text, object_key, mime_type
+		FROM media_assets
+		WHERE owner_id = $1::uuid OR speaker_id IN (
+			SELECT id FROM speaker_profiles WHERE user_id = $1::uuid
+		)
+		ORDER BY created_at, id
+	`, profileResult.ID)
+	if err != nil {
+		r.logger.Error("list personal image files for export failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+		return
+	}
+	imageObjects := make([]exportObject, 0)
+	for imageRows.Next() {
+		var item exportObject
+		if err := imageRows.Scan(&item.id, &item.key, &item.mime); err != nil {
+			imageRows.Close()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+			return
+		}
+		imageObjects = append(imageObjects, item)
+	}
+	if err := imageRows.Err(); err != nil {
+		imageRows.Close()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
+		return
+	}
+	imageRows.Close()
+
+	const maxArchiveBytes int64 = 180 * 1024 * 1024
+	var archive bytes.Buffer
+	zipWriter := zip.NewWriter(&archive)
+	var totalBytes int64
+	writeObject := func(reader exportObjectReader, item exportObject, archivePath string, maxObjectBytes int64) error {
+		data, contentType, err := reader.DownloadObject(ctx, item.key, maxObjectBytes)
+		if err != nil { return err }
+		totalBytes += int64(len(data))
+		if totalBytes > maxArchiveBytes { return errors.New("personal media export exceeds archive limit") }
+		header := &zip.FileHeader{Name: archivePath, Method: zip.Deflate}
+		header.SetMode(0600)
+		entry, err := zipWriter.CreateHeader(header)
+		if err != nil { return err }
+		_ = contentType // The canonical MIME type is recorded in the JSON export manifest.
+		_, err = entry.Write(data)
+		return err
+	}
+	for _, item := range audioObjects {
+		if err := writeObject(audioReader, item, "audio/"+item.id+".wav", 12*1024*1024); err != nil {
+			_ = zipWriter.Close()
+			r.logger.Error("download personal audio for export failed", "error", err, "object_id", item.id)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "could_not_export_personal_media"})
+			return
+		}
+	}
+	for _, item := range imageObjects {
+		extension := ".img"
+		switch item.mime {
+		case "image/jpeg": extension = ".jpg"
+		case "image/png": extension = ".png"
+		case "image/webp": extension = ".webp"
+		}
+		if err := writeObject(imageReader, item, "images/"+item.id+extension, 10*1024*1024); err != nil {
+			_ = zipWriter.Close()
+			r.logger.Error("download personal image for export failed", "error", err, "object_id", item.id)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "could_not_export_personal_media"})
+			return
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		r.logger.Error("finalize personal media archive failed", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_finalize_personal_media_export"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", "attachment; filename=hlang-personal-media.zip")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(archive.Bytes())
 }
 
 // contextWithTimeout keeps the request context and gives database work a hard upper bound.
