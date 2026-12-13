@@ -109,5 +109,15 @@ class AuthTokenStore {
     }
   }
 
+  /// Namespaced secure values for resumable transfers and other ephemeral secrets.
+  Future<String?> readSecureValue(String key) =>
+      _secureStore.read(key: 'hlang.secure.$key');
+
+  Future<void> writeSecureValue(String key, String value) =>
+      _secureStore.write(key: 'hlang.secure.$key', value: value);
+
+  Future<void> deleteSecureValue(String key) =>
+      _secureStore.delete(key: 'hlang.secure.$key');
+
   Future<void> clear() => _secureStore.delete(key: storageKey);
 }
