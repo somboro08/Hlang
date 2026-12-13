@@ -64,6 +64,26 @@ func (r *Repository) ListReviewTasks(ctx context.Context, reviewerID string, lim
 		LEFT JOIN linguistic_items li ON li.id = COALESCE(ac.item_id, tr.item_id)
 		WHERE rt.status IN ('open', 'in_progress')
 			AND rt.contributor_id <> $1::uuid
+			AND (
+				rt.audio_contribution_id IS NULL
+				OR EXISTS (
+					SELECT 1
+					FROM audio_contributions consent_audio
+					JOIN speaker_consents consent
+						ON consent.speaker_id = consent_audio.speaker_id
+					WHERE consent_audio.id = rt.audio_contribution_id
+						AND consent.purpose = 'community_playback'
+						AND consent.status = 'granted'
+						AND consent.id = (
+							SELECT latest.id
+							FROM speaker_consents latest
+							WHERE latest.speaker_id = consent_audio.speaker_id
+								AND latest.purpose = 'community_playback'
+							ORDER BY latest.created_at DESC, latest.id DESC
+							LIMIT 1
+						)
+				)
+			)
 			AND (rt.due_at IS NULL OR rt.due_at > now())
 		ORDER BY rt.created_at ASC, rt.id ASC
 		LIMIT $2
