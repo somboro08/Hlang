@@ -365,7 +365,15 @@ class ContributionSyncService {
         sessionUri = await _createTusSession(ticket, sizeBytes);
         sessionToken = ticket.uploadToken!;
       }
-      var offset = await _tusServerOffset(sessionUri, sessionToken, sizeBytes);
+      var offset = -1;
+      try {
+        offset = await _tusServerOffset(sessionUri, sessionToken, sizeBytes);
+      } on ContributionSyncException catch (error) {
+        if (error.statusCode != 401 && error.statusCode != 403) rethrow;
+        // A signed capability can expire before the 24-hour TUS URL. A newly
+        // prepared ticket provides a fresh capability for a replacement session.
+        await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
+      }
       if (offset == -1) {
         await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
         sessionUri = await _createTusSession(ticket, sizeBytes);
