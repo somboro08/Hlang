@@ -127,6 +127,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("POST /v1/editorial/units/{id}/decision", r.requireIdentity(auth.RequireAnyRole("language_reviewer", "language_admin")(http.HandlerFunc(r.decideEditorialUnit))))
 		mux.Handle("GET /v1/editorial/units/{id}/reviews", r.requireIdentity(auth.RequireAnyRole("language_author", "language_reviewer", "language_admin")(http.HandlerFunc(r.listEditorialReviewHistory))))
 		mux.Handle("GET /v1/me/export", r.requireIdentity(http.HandlerFunc(r.exportMyData)))
+		mux.Handle("GET /v1/me/export/archive", r.requireIdentity(http.HandlerFunc(r.exportMyMediaArchive)))
 		mux.Handle("GET /v1/me/speaker-profile", r.requireIdentity(http.HandlerFunc(r.getOrCreateMySpeakerProfile)))
 		mux.Handle("GET /v1/me/media/images", r.requireIdentity(http.HandlerFunc(r.listMyMediaAssets)))
 		mux.Handle("POST /v1/me/media/images", r.requireIdentity(http.HandlerFunc(r.createMyMediaAsset)))
