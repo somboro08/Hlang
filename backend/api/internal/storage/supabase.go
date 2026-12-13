@@ -76,6 +76,7 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 // SignedResumableUpload contains only the short-lived capability needed by a
 // TUS client. The service-role key is never returned to the caller.
 type SignedResumableUpload struct {
+	UploadURL string
 	Endpoint string
 	Token string
 	Bucket string
@@ -111,6 +112,12 @@ func (s *Supabase) CreateSignedResumableUpload(ctx context.Context, objectKey, c
 	if payload.Token == "" {
 		return SignedResumableUpload{}, fmt.Errorf("Supabase returned no signed-upload token for TUS")
 	}
+	signedURL := payload.SignedURL
+	if signedURL == "" { signedURL = payload.SignedUrl }
+	if signedURL == "" { return SignedResumableUpload{}, fmt.Errorf("Supabase returned no signed upload URL") }
+	if strings.HasPrefix(signedURL, "/storage/v1/") { signedURL = s.baseURL + signedURL
+	} else if strings.HasPrefix(signedURL, "/") { signedURL = s.baseURL + "/storage/v1" + signedURL
+	} else if !strings.HasPrefix(signedURL, "https://") { signedURL = s.baseURL + "/storage/v1/" + strings.TrimLeft(signedURL, "/") }
 	projectURL, err := url.Parse(s.baseURL)
 	if err != nil { return SignedResumableUpload{}, err }
 	parts := strings.Split(projectURL.Hostname(), ".")
@@ -122,6 +129,7 @@ func (s *Supabase) CreateSignedResumableUpload(ctx context.Context, objectKey, c
 	projectURL.RawQuery = ""
 	projectURL.Fragment = ""
 	return SignedResumableUpload{
+		UploadURL: signedURL,
 		Endpoint: projectURL.String(),
 		Token: payload.Token,
 		Bucket: s.bucket,
