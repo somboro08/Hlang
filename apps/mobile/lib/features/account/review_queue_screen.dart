@@ -70,6 +70,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
   }
 
   Future<void> _load() async {
+    if (_playingAudioId != null) await _audioPlayer.stop();
     setState(() {
       _loading = true;
       _error = null;
@@ -437,9 +438,14 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
             ],
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: busy ? null : () => playing
-                  ? _audioPlayer.pause()
-                  : _playAudio(task),
+              onPressed: busy ? null : () async {
+                if (playing) {
+                  await _audioPlayer.pause();
+                  if (mounted) setState(() => _playingAudioId = null);
+                } else {
+                  await _playAudio(task);
+                }
+              },
               icon: Icon(playing ? Icons.pause_circle_outline : Icons.play_circle_outline),
               label: Text(playing ? 'Mettre en pause' : 'Écouter l’enregistrement'),
             ),
