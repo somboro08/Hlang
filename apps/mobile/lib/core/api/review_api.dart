@@ -8,6 +8,46 @@ import 'oral_tradition_api.dart';
 
 typedef ReviewAccessToken = Future<String> Function();
 
+class ReviewTaskRecord {
+  const ReviewTaskRecord({
+    required this.id,
+    required this.targetType,
+    required this.targetId,
+    required this.text,
+    required this.sourceText,
+    required this.proposedText,
+    required this.requiredVotes,
+    required this.createdAt,
+    this.dueAt,
+  });
+
+  final String id;
+  final String targetType;
+  final String targetId;
+  final String text;
+  final String sourceText;
+  final String proposedText;
+  final int requiredVotes;
+  final DateTime? createdAt;
+  final DateTime? dueAt;
+
+  factory ReviewTaskRecord.fromJson(Map<String, dynamic> json) {
+    DateTime? date(Object? value) =>
+        value is String ? DateTime.tryParse(value)?.toLocal() : null;
+    return ReviewTaskRecord(
+      id: json['id'] as String? ?? '',
+      targetType: json['target_type'] as String? ?? '',
+      targetId: json['target_id'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      sourceText: json['source_text'] as String? ?? '',
+      proposedText: json['proposed_text'] as String? ?? '',
+      requiredVotes: (json['required_votes'] as num?)?.toInt() ?? 2,
+      createdAt: date(json['created_at']),
+      dueAt: date(json['due_at']),
+    );
+  }
+}
+
 class ReviewApiException implements Exception {
   const ReviewApiException(this.message, {this.statusCode});
   final String message;
@@ -28,6 +68,50 @@ class ReviewApi {
   final ReviewAccessToken _accessToken;
   final http.Client _client;
   final Uri _baseUri;
+
+  Future<List<ReviewTaskRecord>> audioQueue({int limit = 30}) async {
+    if (limit < 1 || limit > 50) {
+      throw const ReviewApiException('Limite de file audio invalide.');
+    }
+    final payload = await _request('GET', '/v1/reviews?limit=$limit');
+    final raw = payload['tasks'];
+    if (raw is! List) throw const ReviewApiException('File audio invalide.');
+    return raw
+        .map((item) => ReviewTaskRecord.fromJson(Map<String, dynamic>.from(item as Map)))
+        .where((task) => task.targetType == 'audio')
+        .toList(growable: false);
+  }
+
+  Future<Uri> reviewAudioUrl(String taskId) async {
+    final payload = await _request(
+      'GET',
+      '/v1/reviews/${Uri.encodeComponent(taskId)}/audio',
+    );
+    final raw = payload['audio_url'];
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      throw const ReviewApiException('URL audio de vérification non sécurisée.');
+    }
+    return uri;
+  }
+
+  Future<void> submitAudioVote(
+    String taskId, {
+    required String decision,
+    String comment = '',
+  }) async {
+    if (!const ['approve', 'reject', 'needs_revision'].contains(decision) ||
+        comment.trim().length > 1000 ||
+        (decision == 'needs_revision' && comment.trim().isEmpty)) {
+      throw const ReviewApiException('Décision de vérification invalide.');
+    }
+    await _request(
+      'POST',
+      '/v1/reviews/${Uri.encodeComponent(taskId)}/votes',
+      body: {'decision': decision, 'comment': comment.trim()},
+    );
+  }
 
   Future<List<OralTraditionRecord>> oralQueue() async {
     final payload = await _request('GET', '/v1/review/oral-traditions');
