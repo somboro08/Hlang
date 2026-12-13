@@ -257,22 +257,6 @@ func (r *Repository) MediaAssetDownloadMetadata(ctx context.Context, ownerID, as
 				OR (
 					visibility = 'community'
 					AND 'community' = ANY(allowed_uses)
-					AND (
-						speaker_id IS NULL
-						OR EXISTS (
-							SELECT 1 FROM speaker_consents sc
-							WHERE sc.speaker_id = media_assets.speaker_id
-								AND sc.purpose = 'community_playback'
-								AND sc.status = 'granted'
-								AND sc.id = (
-									SELECT latest.id FROM speaker_consents latest
-									WHERE latest.speaker_id = media_assets.speaker_id
-										AND latest.purpose = 'community_playback'
-									ORDER BY latest.created_at DESC, latest.id DESC
-									LIMIT 1
-								)
-						)
-					)
 				)
 				OR (
 					visibility = 'public'
