@@ -362,6 +362,7 @@ func (w *DeletionWorker) eraseApplicationData(ctx context.Context, accountID str
 			WHERE contributor_id = $1::uuid OR reviewed_by = $1::uuid`,
 		`UPDATE oral_tradition_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
 		`UPDATE media_asset_reviews SET reviewer_id = NULL WHERE reviewer_id = $1::uuid`,
+		`DELETE FROM speaker_consents WHERE speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)`,
 		`DELETE FROM speaker_profiles WHERE user_id = $1::uuid`,
 		`UPDATE user_accounts SET status = 'deleted', updated_at = now() WHERE id = $1::uuid`,
 	}
