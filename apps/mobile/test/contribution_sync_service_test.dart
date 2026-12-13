@@ -38,6 +38,41 @@ void main() {
       expect(ticket.uploadUrl, isEmpty);
     });
 
+    test('parses a signed TUS ticket and exposes resumable metadata', () {
+      final ticket = AudioUploadTicket.fromJson({
+        'upload_id': '00000000-0000-4000-8000-000000000001',
+        'audio_contribution_id': '00000000-0000-4000-8000-000000000002',
+        'upload_url': 'https://project.supabase.co/storage/v1/object/upload/sign/private/a.wav?token=opaque',
+        'tus_endpoint': 'https://project.storage.supabase.co/storage/v1/upload/resumable',
+        'upload_token': 'short-lived-capability',
+        'bucket_name': 'hlang-audio-private',
+        'object_name': 'accounts/a/upload.wav',
+        'method': 'TUS',
+        'content_type': 'audio/wav',
+      });
+
+      expect(ticket.usesTus, isTrue);
+      expect(ticket.tusEndpoint, contains('.storage.supabase.co'));
+      expect(ticket.uploadToken, 'short-lived-capability');
+      expect(ticket.bucketName, 'hlang-audio-private');
+      expect(ticket.objectName, 'accounts/a/upload.wav');
+      expect(ContributionSyncService.tusChunkSize, 6 * 1024 * 1024);
+    });
+
+    test('rejects incomplete TUS tickets instead of falling back to PUT', () {
+      expect(
+        () => AudioUploadTicket.fromJson({
+          'upload_id': '00000000-0000-4000-8000-000000000001',
+          'audio_contribution_id': '00000000-0000-4000-8000-000000000002',
+          'upload_url': 'https://project.supabase.co/storage/v1/object/upload/sign/private/a.wav?token=opaque',
+          'tus_endpoint': 'https://project.storage.supabase.co/storage/v1/upload/resumable',
+          'method': 'TUS',
+          'content_type': 'audio/wav',
+        }),
+        throwsFormatException,
+      );
+    });
+
     test('parses a valid signed upload ticket', () {
       final ticket = AudioUploadTicket.fromJson({
         'upload_id': '00000000-0000-4000-8000-000000000001',
