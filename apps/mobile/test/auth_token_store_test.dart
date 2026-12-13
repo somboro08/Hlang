@@ -56,6 +56,24 @@ void main() {
       expect(secureStore.values.keys, isNot(contains('hlang.contribution.v1')));
     });
 
+    test('stores resumable upload secrets in a separate secure namespace', () async {
+      await tokenStore.writeSecureValue(
+        'uploads.test.tus.v1',
+        '{"url":"https://storage.example/upload/123","token":"ephemeral"}',
+      );
+
+      expect(
+        await tokenStore.readSecureValue('uploads.test.tus.v1'),
+        contains('ephemeral'),
+      );
+      expect(
+        secureStore.values.keys,
+        contains('hlang.secure.uploads.test.tus.v1'),
+      );
+      await tokenStore.deleteSecureValue('uploads.test.tus.v1');
+      expect(await tokenStore.readSecureValue('uploads.test.tus.v1'), isNull);
+    });
+
     test('returns null when no credentials exist', () async {
       expect(await tokenStore.read(), isNull);
     });
