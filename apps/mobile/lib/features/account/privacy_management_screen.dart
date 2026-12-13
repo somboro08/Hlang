@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/api/privacy_api.dart';
 import '../../core/auth/auth_session_controller.dart';
@@ -64,6 +67,19 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
       final data = await _api.exportMyData();
       if (!mounted) return;
       final formatted = const JsonEncoder.withIndent('  ').convert(data);
+      final directory = await getTemporaryDirectory();
+      final exportFile = File(
+        '${directory.path}/hlang-data-export-${DateTime.now().toUtc().millisecondsSinceEpoch}.json',
+      );
+      await exportFile.writeAsString(formatted, flush: true);
+      if (!await exportFile.exists() || await exportFile.length() == 0) {
+        throw const PrivacyApiException('Le fichier d’export n’a pas pu être créé.');
+      }
+      await Share.shareXFiles(
+        [XFile(exportFile.path, mimeType: 'application/json', name: 'hlang-data-export.json')],
+        subject: 'Export de mes données HLang',
+        text: 'Archive JSON de tes données personnelles HLang.',
+      );
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
