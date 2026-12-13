@@ -101,6 +101,28 @@ void main() {
     api.close();
   });
 
+
+  test('downloads the authenticated original media archive', () async {
+    final api = PrivacyApi(
+      baseUrl: 'https://api.hlang.test',
+      accessToken: () async => 'archive-token',
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/v1/me/export/archive');
+        expect(request.headers['authorization'], 'Bearer archive-token');
+        expect(request.headers['accept'], 'application/zip');
+        return http.Response(
+          [0x50, 0x4b, 0x03, 0x04],
+          200,
+          headers: {'content-type': 'application/zip'},
+        );
+      }),
+    );
+    final archive = await api.exportMyMediaArchive();
+    expect(archive, [0x50, 0x4b, 0x03, 0x04]);
+    api.close();
+  });
+
   test('fetches the authenticated personal data export', () async {
     final api = PrivacyApi(
       baseUrl: 'https://api.hlang.test',
