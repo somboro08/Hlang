@@ -413,10 +413,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
               children: [
                 const Icon(Icons.graphic_eq),
                 const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'Enregistrement à vérifier',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
                 Text('${task.requiredVotes} avis requis'),
