@@ -36,9 +36,12 @@ jobs:
           cache: true
       - name: Render launcher icon source
         run: |
-          python3 -m pip install --user cairosvg
+          sudo apt-get update
+          sudo apt-get install -y libcairo2
+          python3 -m venv .icon-venv
+          .icon-venv/bin/pip install --disable-pip-version-check cairosvg
           mkdir -p assets/branding
-          python3 -c "import cairosvg; cairosvg.svg2png(url='assets/branding/hlang_launcher.svg', write_to='assets/branding/hlang_launcher.png', output_width=1024, output_height=1024)"
+          .icon-venv/bin/python -c "import cairosvg; cairosvg.svg2png(url='assets/branding/hlang_launcher.svg', write_to='assets/branding/hlang_launcher.png', output_width=1024, output_height=1024)"
       - name: Resolve dependencies
         run: flutter pub get
       - name: Generate Android and iOS launcher icons
@@ -110,9 +113,11 @@ jobs:
       - name: Render launcher icon source
         if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         run: |
-          python3 -m pip install --user cairosvg
+          brew install cairo
+          python3 -m venv .icon-venv
+          .icon-venv/bin/pip install --disable-pip-version-check cairosvg
           mkdir -p assets/branding
-          python3 -c "import cairosvg; cairosvg.svg2png(url='assets/branding/hlang_launcher.svg', write_to='assets/branding/hlang_launcher.png', output_width=1024, output_height=1024)"
+          .icon-venv/bin/python -c "import cairosvg; cairosvg.svg2png(url='assets/branding/hlang_launcher.svg', write_to='assets/branding/hlang_launcher.png', output_width=1024, output_height=1024)"
       - name: Resolve dependencies
         if: hashFiles('apps/mobile/ios/Runner.xcodeproj/project.pbxproj') != ''
         run: flutter pub get
