@@ -356,15 +356,21 @@ class ContributionSyncService {
     try {
       var state = await _readTusState(ticket.uploadId);
       var sessionUri = state == null ? null : Uri.tryParse(state['url'] as String);
+      var sessionToken = state?['token'] is String
+          ? state!['token'] as String
+          : ticket.uploadToken!;
       if (sessionUri == null || sessionUri.scheme != 'https' ||
-          sessionUri.host != Uri.parse(ticket.tusEndpoint!).host) {
+          sessionUri.host != Uri.parse(ticket.tusEndpoint!).host ||
+          sessionToken.isEmpty) {
         sessionUri = await _createTusSession(ticket, sizeBytes);
+        sessionToken = ticket.uploadToken!;
       }
-      var offset = await _tusServerOffset(sessionUri, ticket.uploadToken!, sizeBytes);
+      var offset = await _tusServerOffset(sessionUri, sessionToken, sizeBytes);
       if (offset == -1) {
         await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
         sessionUri = await _createTusSession(ticket, sizeBytes);
-        offset = await _tusServerOffset(sessionUri, ticket.uploadToken!, sizeBytes);
+        sessionToken = ticket.uploadToken!;
+        offset = await _tusServerOffset(sessionUri, sessionToken, sizeBytes);
       }
       while (offset < sizeBytes) {
         final end = (offset + tusChunkSize).clamp(0, sizeBytes);
@@ -375,7 +381,7 @@ class ContributionSyncService {
             'Tus-Resumable': '1.0.0',
             'Upload-Offset': '$offset',
             'Content-Type': 'application/offset+octet-stream',
-            'x-signature': ticket.uploadToken!,
+            'x-signature': sessionToken,
           });
         await request.sink.addStream(file.openRead(offset, end));
         await request.sink.close();
