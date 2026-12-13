@@ -64,6 +64,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
     setState(() => _exporting = true);
     try {
       final data = await _api.exportMyData();
+      final mediaArchive = await _api.exportMyMediaArchive();
       if (!mounted) return;
       final formatted = const JsonEncoder.withIndent('  ').convert(data);
       final directory = await getTemporaryDirectory();
@@ -74,14 +75,24 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
       if (!await exportFile.exists() || await exportFile.length() == 0) {
         throw const PrivacyApiException('Le fichier d’export n’a pas pu être créé.');
       }
+      final mediaFile = File(
+        '${directory.path}/hlang-personal-media-${DateTime.now().toUtc().millisecondsSinceEpoch}.zip',
+      );
+      await mediaFile.writeAsBytes(mediaArchive, flush: true);
+      if (!await mediaFile.exists() || await mediaFile.length() == 0) {
+        throw const PrivacyApiException('L’archive des fichiers n’a pas pu être créée.');
+      }
       await Share.shareXFiles(
-        [XFile(exportFile.path, mimeType: 'application/json', name: 'hlang-data-export.json')],
+        [
+          XFile(exportFile.path, mimeType: 'application/json', name: 'hlang-data-export.json'),
+          XFile(mediaFile.path, mimeType: 'application/zip', name: 'hlang-personal-media.zip'),
+        ],
         subject: 'Export de mes données HLang',
         text: 'Archive JSON de tes données personnelles HLang.',
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ton export JSON est prêt à être enregistré ou partagé.')),
+          const SnackBar(content: Text('Ton export JSON et tes fichiers audio/images sont prêts à être enregistrés ou partagés.')),
         );
       }
     } on Exception catch (error) {
@@ -315,7 +326,7 @@ class _PrivacyManagementScreenState extends State<PrivacyManagementScreen> {
                         ),
                     const SizedBox(height: 14),
                     Text(
-                      'À noter : l’export contient les données structurées et les métadonnées de tes contributions. Les fichiers audio et images eux-mêmes ne sont pas encore inclus dans ce fichier.',
+                      'L’export comprend deux fichiers : un JSON avec les données structurées et les métadonnées, ainsi qu’une archive ZIP contenant les fichiers audio et images personnels.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
