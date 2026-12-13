@@ -37,6 +37,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
 dependency_overrides:
   continuum_persistence:
     git:
@@ -50,3 +51,12 @@ dependency_overrides:
       path: packages/continuum_recovery
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/branding/hlang_launcher.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/branding/hlang_launcher.png"
+  remove_alpha_ios: true
+  background_color_ios: "#FFFFFF"
