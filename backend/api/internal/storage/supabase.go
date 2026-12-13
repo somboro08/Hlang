@@ -170,6 +170,32 @@ func (s *Supabase) CreateSignedDownload(ctx context.Context, objectKey string, e
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
+// DownloadObject reads a private object for an authenticated personal-data archive.
+// The caller supplies a strict per-object limit; oversized objects are rejected.
+func (s *Supabase) DownloadObject(ctx context.Context, objectKey string, maxBytes int64) ([]byte, string, error) {
+	if maxBytes < 1 || maxBytes > 20*1024*1024 {
+		return nil, "", fmt.Errorf("invalid object download limit")
+	}
+	path := "/storage/v1/object/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+path, nil)
+	if err != nil { return nil, "", err }
+	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
+	req.Header.Set("apikey", s.serviceKey)
+	resp, err := s.client.Do(req)
+	if err != nil { return nil, "", err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil, "", fmt.Errorf("Supabase Storage object download failed (status %d)", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil { return nil, "", err }
+	if int64(len(data)) > maxBytes {
+		return nil, "", fmt.Errorf("stored object exceeds personal export size limit")
+	}
+	return data, resp.Header.Get("Content-Type"), nil
+}
+
 // DeleteAudioObject removes a private audio object. Missing objects are treated
 // as success so interrupted account-erasure jobs can be retried safely.
 func (s *Supabase) DeleteAudioObject(ctx context.Context, objectKey string) error {
