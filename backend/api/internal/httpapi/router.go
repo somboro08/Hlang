@@ -20,8 +20,13 @@ import (
 	"hlang/backend/api/internal/learning"
 	"hlang/backend/api/internal/contribution"
 	"hlang/backend/api/internal/profile"
+	"hlang/backend/api/internal/storage"
 	"hlang/backend/api/internal/emailer"
 )
+
+type ResumableAudioStorage interface {
+	CreateSignedResumableUpload(context.Context, string, string) (storage.SignedResumableUpload, error)
+}
 
 type AudioStorage interface {
 	CreateSignedUpload(context.Context, string, string) (string, error)
@@ -540,6 +545,22 @@ func (r *Router) createAudioUpload(w http.ResponseWriter, req *http.Request) {
 			"upload_id":upload.UploadID, "audio_contribution_id":completed.AudioContributionID,
 			"status":completed.Status, "already_uploaded":true, "upload_url":"",
 			"content_type":body.MimeType,
+		})
+		return
+	}
+	if resumableStorage, ok := r.audioStorage.(ResumableAudioStorage); ok {
+		ticket, ticketErr := resumableStorage.CreateSignedResumableUpload(ctx, upload.ObjectKey, body.MimeType)
+		if ticketErr != nil {
+			r.logger.Error("create signed resumable audio upload failed", "error", ticketErr)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error":"could_not_create_upload_url"})
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"upload_id":upload.UploadID, "audio_contribution_id":upload.ID,
+			"object_key":upload.ObjectKey, "status":upload.Status, "upload_url":ticket.UploadURL,
+			"tus_endpoint":ticket.Endpoint, "upload_token":ticket.Token,
+			"bucket_name":ticket.Bucket, "object_name":ticket.ObjectName,
+			"already_uploaded":false, "method":"TUS", "content_type":body.MimeType,
 		})
 		return
 	}
