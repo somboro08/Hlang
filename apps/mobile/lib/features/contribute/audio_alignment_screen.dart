@@ -30,6 +30,7 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
   final AudioPlayer _player = AudioPlayer();
   final List<Map<String, dynamic>> _segments = [];
   StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<void>? _completionSubscription;
   int _positionMs = 0;
   int? _pendingStartMs;
   bool _loading = true;
@@ -45,12 +46,21 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
     _positionSubscription = _player.onPositionChanged.listen((position) {
       if (mounted) setState(() => _positionMs = position.inMilliseconds);
     });
+    _completionSubscription = _player.onPlayerComplete.listen((_) {
+      if (!mounted) return;
+      setState(() {
+        _playing = false;
+        _hasSource = false;
+        _positionMs = 0;
+      });
+    });
     unawaited(_load());
   }
 
   @override
   void dispose() {
     unawaited(_positionSubscription?.cancel());
+    unawaited(_completionSubscription?.cancel());
     unawaited(_player.dispose());
     unawaited(_sync.close());
     _learningRepository.close();
@@ -88,9 +98,6 @@ class _AudioAlignmentScreenState extends State<AudioAlignmentScreen> {
         _hasSource = true;
       }
       if (mounted) setState(() => _playing = true);
-      unawaited(_player.onPlayerComplete.first.then((_) {
-        if (mounted) setState(() { _playing = false; _hasSource = false; _positionMs = 0; });
-      }));
     } on Exception catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
