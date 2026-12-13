@@ -450,6 +450,7 @@ func (r *Router) exportMyMediaArchive(w http.ResponseWriter, req *http.Request) 
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could_not_export_personal_media"})
 			return
 		}
+		item.mime = "audio/wav"
 		audioObjects = append(audioObjects, item)
 	}
 	if err := audioRows.Err(); err != nil {
@@ -496,13 +497,16 @@ func (r *Router) exportMyMediaArchive(w http.ResponseWriter, req *http.Request) 
 	writeObject := func(reader exportObjectReader, item exportObject, archivePath string, maxObjectBytes int64) error {
 		data, contentType, err := reader.DownloadObject(ctx, item.key, maxObjectBytes)
 		if err != nil { return err }
+		actualType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+		if actualType != item.mime && actualType != "application/octet-stream" {
+			return errors.New("stored media content type does not match its metadata")
+		}
 		totalBytes += int64(len(data))
 		if totalBytes > maxArchiveBytes { return errors.New("personal media export exceeds archive limit") }
 		header := &zip.FileHeader{Name: archivePath, Method: zip.Deflate}
 		header.SetMode(0600)
 		entry, err := zipWriter.CreateHeader(header)
 		if err != nil { return err }
-		_ = contentType // The canonical MIME type is recorded in the JSON export manifest.
 		_, err = entry.Write(data)
 		return err
 	}
