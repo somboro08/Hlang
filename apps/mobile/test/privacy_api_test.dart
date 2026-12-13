@@ -111,7 +111,7 @@ void main() {
         expect(request.url.path, '/v1/me/export/archive');
         expect(request.headers['authorization'], 'Bearer archive-token');
         expect(request.headers['accept'], 'application/zip');
-        return http.Response(
+        return http.Response.bytes(
           [0x50, 0x4b, 0x03, 0x04],
           200,
           headers: {'content-type': 'application/zip'},
