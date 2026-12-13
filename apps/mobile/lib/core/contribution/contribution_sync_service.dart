@@ -373,7 +373,7 @@ class ContributionSyncService {
         offset = await _tusServerOffset(sessionUri, sessionToken, sizeBytes);
       }
       while (offset < sizeBytes) {
-        final end = (offset + tusChunkSize).clamp(0, sizeBytes);
+        final end = (offset + tusChunkSize).clamp(0, sizeBytes).toInt();
         final chunkLength = end - offset;
         final request = http.StreamedRequest('PATCH', sessionUri)
           ..contentLength = chunkLength
