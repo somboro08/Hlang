@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/media_asset_api.dart';
@@ -24,7 +25,11 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
   List<OralTraditionRecord> _oral = [];
   List<MediaAssetRecord> _images = [];
   List<RelationProposal> _relations = [];
+  List<ReviewTaskRecord> _audioTasks = [];
   final Map<String, Future<Uri>> _imageUrlFutures = {};
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription<void>? _audioCompletionSubscription;
+  String? _playingAudioId;
   bool _loading = true;
   String? _error;
   String? _relationError;
@@ -35,7 +40,10 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     super.initState();
     _api = ReviewApi(accessToken: widget.authSession.requireAccessToken);
     _relationApi = RelationApi(accessToken: widget.authSession.requireAccessToken);
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
+    _audioCompletionSubscription = _audioPlayer.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _playingAudioId = null);
+    });
     unawaited(_load());
   }
 
@@ -44,6 +52,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     _api.close();
     _relationApi.close();
     _tabs.dispose();
+    unawaited(_audioCompletionSubscription?.cancel());
+    unawaited(_audioPlayer.dispose());
     super.dispose();
   }
 
@@ -65,20 +75,23 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
       _error = null;
       _relationError = null;
       _imageUrlFutures.clear();
+      _playingAudioId = null;
     });
     String? coreError;
     String? relationError;
     final result = await Future.wait([
       _safeLoad(_api.oralQueue(), (message) => coreError ??= message),
       _safeLoad(_api.imageQueue(), (message) => coreError ??= message),
+      _safeLoad(_api.audioQueue(), (message) => coreError ??= message),
       _safeLoad(_relationApi.reviewQueue(), (message) => relationError = message),
     ]);
     if (!mounted) return;
     setState(() {
       _oral = result[0] as List<OralTraditionRecord>? ?? [];
       _images = result[1] as List<MediaAssetRecord>? ?? [];
-      _relations = result[2] as List<RelationProposal>? ?? [];
-      _error = _oral.isEmpty && _images.isEmpty ? coreError : null;
+      _audioTasks = result[2] as List<ReviewTaskRecord>? ?? [];
+      _relations = result[3] as List<RelationProposal>? ?? [];
+      _error = _oral.isEmpty && _images.isEmpty && _audioTasks.isEmpty ? coreError : null;
       _relationError = relationError;
       _loading = false;
     });
@@ -334,6 +347,137 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
     );
   }
 
+  Future<void> _playAudio(ReviewTaskRecord task) async {
+    try {
+      await _audioPlayer.stop();
+      final url = await _api.reviewAudioUrl(task.id);
+      await _audioPlayer.play(UrlSource(url.toString()));
+      if (mounted) setState(() => _playingAudioId = task.id);
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() => _playingAudioId = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _voteAudio(ReviewTaskRecord task, String decision) async {
+    final action = switch (decision) {
+      'approve' => 'Valider',
+      'reject' => 'Refuser',
+      _ => 'Demander une correction',
+    };
+    final comment = await _reviewNote('Enregistrement ${task.id}', action);
+    if (comment == null || !mounted) return;
+    if (decision == 'needs_revision' && comment.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Une explication est obligatoire pour demander une correction.')),
+      );
+      return;
+    }
+    setState(() => _busyId = task.id);
+    try {
+      await _api.submitAudioVote(task.id, decision: decision, comment: comment);
+      if (_playingAudioId == task.id) {
+        await _audioPlayer.stop();
+        _playingAudioId = null;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Avis enregistré. Merci pour cette vérification.')),
+      );
+      await _load();
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Widget _audioCard(ReviewTaskRecord task) {
+    final busy = _busyId == task.id;
+    final playing = _playingAudioId == task.id;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.graphic_eq),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Enregistrement à vérifier',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Text('${task.requiredVotes} avis requis'),
+              ],
+            ),
+            if (task.sourceText.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Text('Texte source', style: TextStyle(fontWeight: FontWeight.w600)),
+              SelectableText(task.sourceText),
+            ],
+            if (task.proposedText.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text('Transcription proposée', style: TextStyle(fontWeight: FontWeight.w600)),
+              SelectableText(task.proposedText),
+            ],
+            if (task.text.isNotEmpty && task.text != task.proposedText) ...[
+              const SizedBox(height: 8),
+              Text(task.text),
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => playing
+                  ? _audioPlayer.pause()
+                  : _playAudio(task),
+              icon: Icon(playing ? Icons.pause_circle_outline : Icons.play_circle_outline),
+              label: Text(playing ? 'Mettre en pause' : 'Écouter l’enregistrement'),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busyId == null ? () => _voteAudio(task, 'reject') : null,
+                    child: const Text('Refuser'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busyId == null ? () => _voteAudio(task, 'needs_revision') : null,
+                    child: const Text('Corriger'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busyId == null ? () => _voteAudio(task, 'approve') : null,
+                    child: const Text('Valider'),
+                  ),
+                ),
+              ],
+            ),
+            if (busy) const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _queue(List<Widget> children, String emptyLabel) {
     return RefreshIndicator(
       onRefresh: _load,
@@ -359,6 +503,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
+            Tab(text: 'Audio'),
             Tab(text: 'Proverbes et chants'),
             Tab(text: 'Images'),
             Tab(text: 'Relations'),
@@ -393,6 +538,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen>
               : TabBarView(
                   controller: _tabs,
                   children: [
+                    _queue(_audioTasks.map(_audioCard).toList(), 'Aucun enregistrement audio à vérifier.'),
                     _queue(_oral.map(_oralCard).toList(), 'Aucun contenu oral à vérifier.'),
                     _queue(_images.map(_imageCard).toList(), 'Aucune image à modérer.'),
                     _relationError == null
