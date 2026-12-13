@@ -24,12 +24,23 @@ class AudioUploadTicket {
     required this.uploadUrl,
     required this.contentType,
     this.alreadyUploaded = false,
+    this.method = 'PUT',
+    this.tusEndpoint,
+    this.uploadToken,
+    this.bucketName,
+    this.objectName,
   });
   final String uploadId;
   final String audioContributionId;
   final String uploadUrl;
   final String contentType;
   final bool alreadyUploaded;
+  final String method;
+  final String? tusEndpoint;
+  final String? uploadToken;
+  final String? bucketName;
+  final String? objectName;
+  bool get usesTus => method.toUpperCase() == 'TUS';
 
   factory AudioUploadTicket.fromJson(Map<String, dynamic> json) {
     final uploadId = json['upload_id'];
@@ -37,11 +48,24 @@ class AudioUploadTicket {
     final uploadUrl = json['upload_url'];
     final contentType = json['content_type'];
     final alreadyUploaded = json['already_uploaded'] == true;
+    final method = json['method'] is String ? json['method'] as String : 'PUT';
+    final endpoint = json['tus_endpoint'];
+    final token = json['upload_token'];
+    final bucket = json['bucket_name'];
+    final object = json['object_name'];
     if (uploadId is! String || contributionId is! String ||
         uploadUrl is! String || contentType is! String) {
       throw const FormatException('Invalid audio upload ticket');
     }
-    if (!alreadyUploaded) {
+    if (!alreadyUploaded && method.toUpperCase() == 'TUS') {
+      final endpointUri = endpoint is String ? Uri.tryParse(endpoint) : null;
+      if (endpointUri == null || endpointUri.scheme != 'https' ||
+          endpointUri.host.isEmpty || token is! String || token.isEmpty ||
+          bucket is! String || bucket.isEmpty ||
+          object is! String || object.isEmpty) {
+        throw const FormatException('Invalid resumable upload ticket');
+      }
+    } else if (!alreadyUploaded) {
       final uri = Uri.tryParse(uploadUrl);
       if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
         throw const FormatException('Unsafe audio upload URL');
@@ -53,6 +77,11 @@ class AudioUploadTicket {
       uploadUrl: uploadUrl,
       contentType: contentType,
       alreadyUploaded: alreadyUploaded,
+      method: method,
+      tusEndpoint: endpoint is String ? endpoint : null,
+      uploadToken: token is String ? token : null,
+      bucketName: bucket is String ? bucket : null,
+      objectName: object is String ? object : null,
     );
   }
 }
@@ -199,6 +228,11 @@ class ContributionSyncService {
     required File file,
     required int sizeBytes,
   }) async {
+    if (ticket.alreadyUploaded) return;
+    if (ticket.usesTus) {
+      await _uploadTus(ticket: ticket, file: file, sizeBytes: sizeBytes);
+      return;
+    }
     final request = http.StreamedRequest('PUT', Uri.parse(ticket.uploadUrl))
       ..contentLength = sizeBytes
       ..headers['Content-Type'] = ticket.contentType
@@ -221,6 +255,157 @@ class ContributionSyncService {
       rethrow;
     } on Exception {
       throw const ContributionSyncException('Connexion interrompue pendant l’envoi. Le fichier local est conservé.');
+    }
+  }
+
+  static const int tusChunkSize = 6 * 1024 * 1024;
+
+  String _tusStateKey(String uploadId) => 'uploads.$uploadId.tus.v1';
+
+  String _encodeTusMetadata(String value) => base64.encode(utf8.encode(value));
+
+  Future<Map<String, dynamic>?> _readTusState(String uploadId) async {
+    final value = await _tokenStore.readSecureValue(_tusStateKey(uploadId));
+    if (value == null) return null;
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map<String, dynamic> &&
+          decoded['url'] is String && decoded['token'] is String) {
+        return decoded;
+      }
+    } on FormatException {
+      // Invalid local state is discarded; the server remains authoritative.
+    }
+    await _tokenStore.deleteSecureValue(_tusStateKey(uploadId));
+    return null;
+  }
+
+  Future<Uri> _createTusSession(AudioUploadTicket ticket, int sizeBytes) async {
+    final endpoint = Uri.parse(ticket.tusEndpoint!);
+    final metadata = <String, String>{
+      'bucketName': ticket.bucketName!,
+      'objectName': ticket.objectName!,
+      'contentType': ticket.contentType,
+      'cacheControl': '3600',
+      'metadata': jsonEncode({'upload_id': ticket.uploadId}),
+    };
+    final encodedMetadata = metadata.entries
+        .map((entry) => '${entry.key} ${_encodeTusMetadata(entry.value)}')
+        .join(',');
+    final request = http.Request('POST', endpoint)
+      ..headers.addAll({
+        'Tus-Resumable': '1.0.0',
+        'Upload-Length': '$sizeBytes',
+        'Upload-Metadata': encodedMetadata,
+        'x-signature': ticket.uploadToken!,
+        'x-upsert': 'false',
+      });
+    final response = await _client.send(request).timeout(const Duration(seconds: 30));
+    await response.stream.drain<void>();
+    if (response.statusCode != 201) {
+      throw ContributionSyncException(
+        'Impossible de créer la session de transfert TUS (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    final location = response.headers['location'];
+    if (location == null || location.trim().isEmpty) {
+      throw const ContributionSyncException('Le stockage n’a pas retourné l’adresse de reprise TUS.');
+    }
+    final sessionUri = endpoint.resolve(location);
+    if (sessionUri.scheme != 'https' || sessionUri.host != endpoint.host) {
+      throw const ContributionSyncException('Adresse de session TUS non sécurisée.');
+    }
+    await _tokenStore.writeSecureValue(
+      _tusStateKey(ticket.uploadId),
+      jsonEncode({'url': sessionUri.toString(), 'token': ticket.uploadToken}),
+    );
+    return sessionUri;
+  }
+
+  Future<int> _tusServerOffset(Uri sessionUri, String token, int sizeBytes) async {
+    final response = await _client.head(
+      sessionUri,
+      headers: {'Tus-Resumable': '1.0.0', 'x-signature': token},
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode == 404 || response.statusCode == 410) return -1;
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ContributionSyncException(
+        'Impossible de vérifier la progression du transfert (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    final offset = int.tryParse(response.headers['upload-offset'] ?? '');
+    final length = int.tryParse(response.headers['upload-length'] ?? '$sizeBytes');
+    if (offset == null || length != sizeBytes || offset < 0 || offset > sizeBytes) {
+      throw const ContributionSyncException('La progression du transfert TUS est incohérente.');
+    }
+    return offset;
+  }
+
+  Future<void> _uploadTus({
+    required AudioUploadTicket ticket,
+    required File file,
+    required int sizeBytes,
+  }) async {
+    if (ticket.tusEndpoint == null || ticket.uploadToken == null ||
+        ticket.bucketName == null || ticket.objectName == null ||
+        sizeBytes <= 0 || await file.length() != sizeBytes) {
+      throw const ContributionSyncException('Fichier ou ticket de transfert TUS invalide.');
+    }
+    try {
+      var state = await _readTusState(ticket.uploadId);
+      var sessionUri = state == null ? null : Uri.tryParse(state['url'] as String);
+      if (sessionUri == null || sessionUri.scheme != 'https' ||
+          sessionUri.host != Uri.parse(ticket.tusEndpoint!).host) {
+        sessionUri = await _createTusSession(ticket, sizeBytes);
+      }
+      var offset = await _tusServerOffset(sessionUri, ticket.uploadToken!, sizeBytes);
+      if (offset == -1) {
+        await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
+        sessionUri = await _createTusSession(ticket, sizeBytes);
+        offset = await _tusServerOffset(sessionUri, ticket.uploadToken!, sizeBytes);
+      }
+      while (offset < sizeBytes) {
+        final end = (offset + tusChunkSize).clamp(0, sizeBytes);
+        final chunkLength = end - offset;
+        final request = http.StreamedRequest('PATCH', sessionUri)
+          ..contentLength = chunkLength
+          ..headers.addAll({
+            'Tus-Resumable': '1.0.0',
+            'Upload-Offset': '$offset',
+            'Content-Type': 'application/offset+octet-stream',
+            'x-signature': ticket.uploadToken!,
+          });
+        await request.sink.addStream(file.openRead(offset, end));
+        await request.sink.close();
+        final response = await _client.send(request).timeout(const Duration(minutes: 3));
+        await response.stream.drain<void>();
+        if (response.statusCode == 404 || response.statusCode == 410) {
+          await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
+          throw const ContributionSyncException('La session TUS a expiré. Prépare à nouveau cet envoi pour reprendre.');
+        }
+        if (response.statusCode != 204) {
+          throw ContributionSyncException(
+            response.statusCode == 409
+                ? 'Un autre transfert utilise cette session. Réessaie dans quelques instants.'
+                : 'Le stockage a interrompu le transfert TUS (HTTP ${response.statusCode}).',
+            statusCode: response.statusCode,
+          );
+        }
+        final confirmedOffset = int.tryParse(response.headers['upload-offset'] ?? '');
+        if (confirmedOffset != null && confirmedOffset != end) {
+          throw const ContributionSyncException('Le stockage a confirmé un décalage inattendu. Réessaie pour resynchroniser.');
+        }
+        offset = confirmedOffset ?? end;
+      }
+      await _tokenStore.deleteSecureValue(_tusStateKey(ticket.uploadId));
+    } on TimeoutException {
+      throw const ContributionSyncException('Transfert interrompu. La session est conservée pour reprendre ultérieurement.');
+    } on ContributionSyncException {
+      rethrow;
+    } on Exception {
+      throw const ContributionSyncException('Connexion interrompue. La progression TUS est conservée pour reprendre.');
     }
   }
 
