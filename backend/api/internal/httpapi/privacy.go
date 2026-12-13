@@ -341,13 +341,13 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 			), '[]'::jsonb),
 			'audio_contributions', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
-				FROM audio_contributions x WHERE x.contributor_id = $1::uuid
+				FROM audio_contributions x WHERE x.contributor_id = $1::uuid OR x.speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
 			), '[]'::jsonb),
 			'audio_segments', COALESCE((
 				SELECT jsonb_agg(to_jsonb(seg) ORDER BY seg.created_at, seg.id)
 				FROM audio_segments seg
 				JOIN audio_contributions ac ON ac.id = seg.audio_contribution_id
-				WHERE ac.contributor_id = $1::uuid
+				WHERE ac.contributor_id = $1::uuid OR ac.speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
 			), '[]'::jsonb),
 			'review_tasks', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_tasks x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
 			'review_votes', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM review_votes x WHERE x.reviewer_id = $1::uuid OR x.task_id IN (SELECT id FROM review_tasks WHERE contributor_id = $1::uuid)), '[]'::jsonb),
@@ -377,10 +377,10 @@ func (r *Router) exportMyData(w http.ResponseWriter, req *http.Request) {
 				SELECT jsonb_agg(to_jsonb(x) ORDER BY x.requested_at, x.id)
 				FROM privacy_requests x WHERE x.user_id = $1::uuid
 			), '[]'::jsonb),
-			'oral_tradition_records', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM oral_tradition_records x WHERE x.contributor_id = $1::uuid), '[]'::jsonb),
+			'oral_tradition_records', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM oral_tradition_records x WHERE x.contributor_id = $1::uuid OR x.speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)), '[]'::jsonb),
 			'media_assets', COALESCE((
 				SELECT jsonb_agg(to_jsonb(x) - 'object_key' ORDER BY x.created_at, x.id)
-				FROM media_assets x WHERE x.owner_id = $1::uuid
+				FROM media_assets x WHERE x.owner_id = $1::uuid OR x.speaker_id IN (SELECT id FROM speaker_profiles WHERE user_id = $1::uuid)
 			), '[]'::jsonb),
 			'contribution_events', COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at, x.id) FROM contribution_events x WHERE x.actor_id = $1::uuid OR (x.entity_type = 'translation' AND x.entity_id IN (SELECT id FROM translations WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'audio' AND x.entity_id IN (SELECT id FROM audio_contributions WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'review_task' AND x.entity_id IN (SELECT id FROM review_tasks WHERE contributor_id = $1::uuid)) OR (x.entity_type = 'audio_segment' AND x.entity_id IN (SELECT seg.id FROM audio_segments seg JOIN audio_contributions ac ON ac.id = seg.audio_contribution_id WHERE ac.contributor_id = $1::uuid))), '[]'::jsonb)
 		)::text
