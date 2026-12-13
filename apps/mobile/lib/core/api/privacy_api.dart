@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -91,6 +92,35 @@ class PrivacyApi {
 
   Future<Map<String, dynamic>> exportMyData() =>
       _request('GET', '/v1/me/export');
+
+  Future<Uint8List> exportMyMediaArchive() async {
+    final token = await _accessToken();
+    late final http.Response response;
+    try {
+      final request = http.Request('GET', _baseUri.resolve('/v1/me/export/archive'))
+        ..headers.addAll({
+          'Accept': 'application/zip',
+          'Authorization': 'Bearer $token',
+        });
+      final streamed = await _client.send(request).timeout(const Duration(seconds: 90));
+      response = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 90));
+    } on Exception {
+      throw const PrivacyApiException('Le service d’export des fichiers est momentanément inaccessible.');
+    }
+    if (response.statusCode == 401) {
+      throw const PrivacyApiException('Session expirée. Reconnecte-toi.', statusCode: 401);
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw PrivacyApiException(
+        'L’export des fichiers a échoué (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+    if (response.bodyBytes.isEmpty || response.headers['content-type']?.contains('application/zip') != true) {
+      throw const PrivacyApiException('L’archive des fichiers reçue est invalide.');
+    }
+    return response.bodyBytes;
+  }
 
   Future<Map<String, dynamic>> _request(
     String method,
