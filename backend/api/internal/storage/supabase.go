@@ -73,6 +73,62 @@ func (s *Supabase) CreateSignedUpload(ctx context.Context, objectKey, contentTyp
 	return s.baseURL + "/storage/v1/" + strings.TrimLeft(payload.SignedURL, "/"), nil
 }
 
+// SignedResumableUpload contains only the short-lived capability needed by a
+// TUS client. The service-role key is never returned to the caller.
+type SignedResumableUpload struct {
+	Endpoint string
+	Token string
+	Bucket string
+	ObjectName string
+}
+
+// CreateSignedResumableUpload prepares a Supabase TUS upload. Supabase's
+// signed-upload token is passed to the TUS endpoint as x-signature; the
+// actual file bytes are sent directly by the mobile client in resumable chunks.
+func (s *Supabase) CreateSignedResumableUpload(ctx context.Context, objectKey, contentType string) (SignedResumableUpload, error) {
+	if contentType != "audio/wav" {
+		return SignedResumableUpload{}, fmt.Errorf("unsupported audio content type")
+	}
+	path := "/storage/v1/object/upload/sign/" + url.PathEscape(s.bucket) + "/" + escapeObjectKey(objectKey)
+	body, _ := json.Marshal(map[string]any{"upsert": false})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+path, bytes.NewReader(body))
+	if err != nil { return SignedResumableUpload{}, err }
+	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
+	req.Header.Set("apikey", s.serviceKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-upsert", "false")
+	resp, err := s.client.Do(req)
+	if err != nil { return SignedResumableUpload{}, err }
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return SignedResumableUpload{}, fmt.Errorf("Supabase Storage could not create a signed resumable upload (status %d)", resp.StatusCode)
+	}
+	var payload signedUploadResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024)).Decode(&payload); err != nil {
+		return SignedResumableUpload{}, fmt.Errorf("invalid Supabase signed-upload response: %w", err)
+	}
+	if payload.Token == "" {
+		return SignedResumableUpload{}, fmt.Errorf("Supabase returned no signed-upload token for TUS")
+	}
+	projectURL, err := url.Parse(s.baseURL)
+	if err != nil { return SignedResumableUpload{}, err }
+	parts := strings.Split(projectURL.Hostname(), ".")
+	if len(parts) < 3 || parts[1] != "supabase" || parts[2] != "co" {
+		return SignedResumableUpload{}, fmt.Errorf("unsupported Supabase project hostname for resumable upload")
+	}
+	projectURL.Host = parts[0] + ".storage." + strings.Join(parts[1:], ".")
+	projectURL.Path = "/storage/v1/upload/resumable"
+	projectURL.RawQuery = ""
+	projectURL.Fragment = ""
+	return SignedResumableUpload{
+		Endpoint: projectURL.String(),
+		Token: payload.Token,
+		Bucket: s.bucket,
+		ObjectName: objectKey,
+	}, nil
+}
+
 // CreateSignedDownload returns a short-lived URL for a private object.
 // The URL is only issued after the API has authorized the reviewer and checked
 // the speaker's current community-playback consent.
